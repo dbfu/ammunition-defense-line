@@ -620,14 +620,24 @@ function activeDefenseTargets() {
 
 function chooseEnemyDefenseTarget(enemy) {
   const candidates = activeDefenseTargets();
-  if (candidates.length === 0) return null;
-  return candidates.reduce((best, candidate) => {
+  if (candidates.length === 0) {
+    state.focusDefenseTarget = null;
+    return null;
+  }
+  if (state.focusDefenseTarget) {
+    const focused = candidates.find(candidate =>
+      defenseTargetKey(candidate) === defenseTargetKey(state.focusDefenseTarget));
+    if (focused) return focused;
+  }
+  const selected = candidates.reduce((best, candidate) => {
     const position = defensePosition(candidate);
     const preferencePenalty = candidate.kind === enemy.defenseBias ? 0 : 20;
     const score = Math.abs(position.x - enemy.x) + preferencePenalty + defenseHealth(candidate) * 2;
     if (!best || score < best.score) return { target: candidate, score };
     return best;
   }, null).target;
+  state.focusDefenseTarget = selected;
+  return selected;
 }
 
 function damageDefense(target, enemy) {
@@ -655,6 +665,7 @@ function damageDefense(target, enemy) {
     } else {
       state.cannonMagazines[target.index] = { shell: 0, fire: 0, he: 0 };
     }
+    state.focusDefenseTarget = null;
     enemy.attackTarget = null;
   }
 }
@@ -675,7 +686,9 @@ function performEnemyAttack(enemy) {
     enemy.attackTimer = rand(0.25, 0.45);
     return;
   }
+  if (state.defenseHitCooldown > 0) return;
   enemy.attackFlash = 0.24;
+  state.defenseHitCooldown = 0.55;
   damageDefense(target, enemy);
   beep(105, 0.13, "sawtooth", 0.045);
 }
@@ -855,6 +868,7 @@ function tryUpgrade(index) {
 
 function update(dt) {
   state.time += dt;
+  state.defenseHitCooldown = Math.max(0, state.defenseHitCooldown - dt);
   state.homeHitCooldown = Math.max(0, state.homeHitCooldown - dt);
   updateEvents(dt);
   const baseBeltSpeed = state.beltEvent === "jam" ? 0 : state.beltEvent === "overload" ? 180 : 110;
