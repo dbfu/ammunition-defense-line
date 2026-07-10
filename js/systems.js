@@ -18,6 +18,7 @@ function addWorker() {
     targetGunner: null,
     targetCannon: null,
     targetDefense: null,
+    repairDuration: 0,
     wait: index * 0.18,
     step: rand(0, Math.PI * 2)
   });
@@ -403,15 +404,45 @@ function findRepairTarget(worker = null) {
   return repairableDefenses().find(target => !reserved.has(defenseTargetKey(target))) || null;
 }
 
+function beltRepairDuration() {
+  return Math.max(1.4, BELT_REPAIR_BASE_DURATION - (state.roleLevels.mechanic - 1) * 0.4);
+}
+
+function activeBeltRepairWorker() {
+  return state.workers.find(worker =>
+    worker.state === "toBeltRepair" || worker.state === "repairingBelt"
+  ) || null;
+}
+
+function assignBeltRepairWorker() {
+  if (state.beltEvent !== "jam" || activeBeltRepairWorker() || state.workers.length === 0) return;
+  const worker = [...state.workers].sort((a, b) => {
+    const roleDifference = Number(b.role === "mechanic") - Number(a.role === "mechanic");
+    if (roleDifference !== 0) return roleDifference;
+    const availableStates = new Set(["idle", "returning", "unloading"]);
+    return Number(availableStates.has(b.state)) - Number(availableStates.has(a.state));
+  })[0];
+  if (worker.carrying) state.ammoStock[worker.carrying]++;
+  worker.carrying = null;
+  worker.targetGunner = null;
+  worker.targetCannon = null;
+  worker.targetDefense = null;
+  worker.repairDuration = 0;
+  worker.state = "toBeltRepair";
+  worker.wait = 0;
+}
+
 function returnWorkerHome(worker) {
   worker.carrying = null;
   worker.targetGunner = null;
   worker.targetCannon = null;
   worker.targetDefense = null;
+  worker.repairDuration = 0;
   worker.state = "returning";
 }
 
 function updateWorkers(dt) {
+  assignBeltRepairWorker();
   for (const worker of state.workers) {
     worker.step += dt * 9;
     worker.wait -= dt;
@@ -420,7 +451,40 @@ function updateWorkers(dt) {
       : 1 + (state.roleLevels.porter - 1) * 0.05;
     const speed = (64 + state.porterLevel * 7) * roleSpeed;
 
-    if (worker.state === "idle" && worker.wait <= 0) {
+    if (worker.state === "toBeltRepair") {
+      if (state.beltEvent !== "jam") {
+        returnWorkerHome(worker);
+        continue;
+      }
+      const dx = BELT_REPAIR_POINT.x - worker.x;
+      const dy = BELT_REPAIR_POINT.y - worker.y;
+      const distance = Math.hypot(dx, dy);
+      const movement = Math.min(distance, speed * dt);
+      if (distance > 0) {
+        worker.x += dx / distance * movement;
+        worker.y += dy / distance * movement;
+      }
+      if (distance < 3) {
+        worker.x = BELT_REPAIR_POINT.x;
+        worker.y = BELT_REPAIR_POINT.y;
+        worker.state = "repairingBelt";
+        worker.repairDuration = beltRepairDuration();
+        worker.wait = worker.repairDuration;
+      }
+    } else if (worker.state === "repairingBelt") {
+      if (state.beltEvent !== "jam") {
+        returnWorkerHome(worker);
+        continue;
+      }
+      if (worker.wait <= 0) {
+        state.beltEvent = null;
+        state.eventDuration = 0;
+        burst(BELT_REPAIR_POINT.x, BELT_REPAIR_POINT.y, "#65d18a", 14, 80);
+        addFloater("产线维修完成", BELT.x + BELT.w / 2, 540, "#65d18a");
+        beep(520, 0.09, "triangle", 0.03);
+        returnWorkerHome(worker);
+      }
+    } else if (worker.state === "idle" && worker.wait <= 0) {
       const repairTarget = findRepairTarget(worker);
       if (repairTarget) {
         worker.targetDefense = repairTarget;
@@ -792,7 +856,7 @@ function performHomeAttack(enemy) {
 
 function startBeltEvent(type, duration = 7) {
   state.beltEvent = type;
-  state.eventDuration = duration;
+  state.eventDuration = type === "jam" ? 0 : duration;
   const labels = {
     jam: "传送带故障",
     overload: "产线超载",
@@ -812,24 +876,17 @@ function startBeltEvent(type, duration = 7) {
 }
 
 function updateEvents(dt) {
-  state.eventTimer -= dt;
-  state.eventDuration -= dt;
+  if (state.beltEvent !== "jam") state.eventTimer -= dt;
+  if (state.beltEvent && state.beltEvent !== "jam") state.eventDuration -= dt;
 
-  if (state.beltEvent && state.eventDuration <= 0) state.beltEvent = null;
+  if (state.beltEvent && state.beltEvent !== "jam" && state.eventDuration <= 0) {
+    state.beltEvent = null;
+  }
   if (state.eventTimer <= 0 && !state.beltEvent) {
     const roll = Math.random();
     const type = roll < 0.28 ? "jam" : roll < 0.56 ? "overload" : roll < 0.82 ? "supply" : "rare";
     startBeltEvent(type, type === "jam" ? 9 : 6);
     state.eventTimer = rand(17, 25);
-  }
-
-  state.mechanicTimer -= dt * state.roleLevels.mechanic;
-  if (state.mechanicTimer <= 0) {
-    if (state.beltEvent === "jam") {
-      state.beltEvent = null;
-      addFloater("维修完成", BELT.x + BELT.w / 2, 140, "#65d18a");
-    }
-    state.mechanicTimer = Math.max(7, 19 - state.roleLevels.mechanic * 2);
   }
 }
 

@@ -46,6 +46,8 @@ const DEFENSE_MAX_HP = 5;
 const HOME_MAX_HP = 5;
 const HOME_ATTACK_Y = 625;
 const DEFENSE_REPAIR_DURATION = 5;
+const BELT_REPAIR_BASE_DURATION = 3;
+const BELT_REPAIR_POINT = { x: PICKUP_X - 18, y: 570 };
 const BASE_COIN_INTERVAL = 5;
 const MAX_BASE_INCOME_LEVEL = 5;
 const MAX_PRODUCTION_LEVEL = 20;
@@ -121,7 +123,6 @@ const state = {
   defenseTransitionTimer: 0,
   focusDefenseTarget: null,
   homeHitCooldown: 0,
-  mechanicTimer: 12,
   eventTimer: 14,
   beltEvent: null,
   eventDuration: 0,
@@ -569,7 +570,7 @@ function choicePool() {
       id: "mechanicRole",
       mark: "修",
       title: "维修专精",
-      desc: "维修工更快自动处理传送带故障",
+      desc: "产线维修时间减少 0.4 秒，最低缩短至 1.4 秒",
       eligible: () => state.roleLevels.mechanic < 5,
       apply: () => { state.roleLevels.mechanic++; }
     },
@@ -856,7 +857,6 @@ function resetStageState(mode = "playing") {
     defenseTransitionTimer: 0,
     focusDefenseTarget: null,
     homeHitCooldown: 0,
-    mechanicTimer: 12,
     eventTimer: 14,
     beltEvent: null,
     eventDuration: 0,

@@ -31,12 +31,7 @@ canvas.addEventListener("pointerdown", (event) => {
   const point = canvasPoint(event);
   if (point.x >= BELT.x && point.x <= BELT.x + BELT.w &&
       point.y >= BELT.y + 35 && point.y <= BELT.y + 68) {
-    if (state.beltEvent === "jam") {
-      state.beltEvent = null;
-      state.eventDuration = 0;
-      addFloater("手动维修", BELT.x + BELT.w / 2, 155, "#65d18a");
-      beep(520, 0.08, "triangle", 0.03);
-    } else {
+    if (state.beltEvent !== "jam") {
       const priorities = ["balanced", "bullet", "shell"];
       state.priority = priorities[(priorities.indexOf(state.priority) + 1) % priorities.length];
       const labels = { balanced: "均衡生产", bullet: "子弹优先", shell: "炮弹优先" };

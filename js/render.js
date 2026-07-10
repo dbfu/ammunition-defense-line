@@ -74,9 +74,13 @@ function drawBeltStatus() {
   fillRound(BELT.x + 31, BELT.y + 9, 86, 24, 12, "rgba(23,35,28,0.76)");
   text(`弹药线 LV.${state.productionLevel}`, BELT.x + BELT.w / 2, BELT.y + 21, 11, "#fff4c5");
   const priorityLabels = { balanced: "均衡", bullet: "子弹优先", shell: "炮弹优先" };
+  const repairWorker = activeBeltRepairWorker();
+  const beltLabel = repairWorker?.state === "repairingBelt"
+    ? `维修 ${Math.max(0, repairWorker.wait).toFixed(1)}s`
+    : repairWorker ? "工人赶来" : "调度维修";
   fillRound(BELT.x + 25, BELT.y + 39, 98, 22, 11,
     state.beltEvent === "jam" ? "#a8463b" : "rgba(255,244,197,0.9)");
-  text(state.beltEvent === "jam" ? "点击维修" : priorityLabels[state.priority],
+  text(state.beltEvent === "jam" ? beltLabel : priorityLabels[state.priority],
     BELT.x + BELT.w / 2, BELT.y + 50, 10,
     state.beltEvent === "jam" ? "#fff4c5" : "#17231c");
 
@@ -165,11 +169,12 @@ function drawDepot() {
 function drawWorker(worker) {
   const walking = worker.state === "delivering" ||
     worker.state === "toRepair" ||
+    worker.state === "toBeltRepair" ||
     worker.state === "returning";
   const bob = walking ? Math.sin(worker.step) * 2 : 0;
   ctx.save();
   ctx.translate(worker.x, worker.y + bob);
-  const facingLeft = worker.state === "returning";
+  const facingLeft = worker.state === "returning" || worker.state === "toBeltRepair";
   ctx.scale(facingLeft ? -1 : 1, 1);
 
   ctx.fillStyle = "rgba(23,35,28,0.28)";
@@ -226,10 +231,12 @@ function drawWorker(worker) {
     ctx.stroke();
     ctx.fillStyle = "#ffc43d";
     ctx.fillRect(9, 2, 9, 3);
-  } else if (worker.state === "toRepair" || worker.state === "repairing") {
+  } else if (worker.state === "toRepair" || worker.state === "repairing" ||
+      worker.state === "toBeltRepair" || worker.state === "repairingBelt") {
     ctx.save();
     ctx.translate(13, -2);
-    ctx.rotate(worker.state === "repairing" ? Math.sin(worker.step) * 0.45 - 0.3 : -0.55);
+    const repairing = worker.state === "repairing" || worker.state === "repairingBelt";
+    ctx.rotate(repairing ? Math.sin(worker.step) * 0.45 - 0.3 : -0.55);
     ctx.strokeStyle = "#17231c";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -245,6 +252,17 @@ function drawWorker(worker) {
 
 function drawRepairProgress() {
   for (const worker of state.workers) {
+    if (worker.state === "repairingBelt") {
+      const duration = worker.repairDuration || beltRepairDuration();
+      const remaining = clamp(worker.wait, 0, duration);
+      const progress = 1 - remaining / duration;
+      const y = BELT_REPAIR_POINT.y - 46;
+      fillRound(BELT_REPAIR_POINT.x - 31, y, 62, 17, 5, "rgba(23,35,28,0.9)");
+      text(`修产线 ${remaining.toFixed(1)}s`, BELT_REPAIR_POINT.x, y + 7, 8, "#fff4c5");
+      fillRound(BELT_REPAIR_POINT.x - 28, y + 13, 56, 3, 1.5, "#3b4b42");
+      fillRound(BELT_REPAIR_POINT.x - 28, y + 13, 56 * progress, 3, 1.5, "#65d18a");
+      continue;
+    }
     if (worker.state !== "repairing" || !worker.targetDefense) continue;
     const position = defensePosition(worker.targetDefense);
     const remaining = clamp(worker.wait, 0, DEFENSE_REPAIR_DURATION);
