@@ -47,6 +47,7 @@ const CANNON_MAG_CAPACITY = 2;
 const DEFENSE_MAX_HP = 3;
 const HOME_MAX_HP = 5;
 const HOME_ATTACK_Y = 625;
+const DEFENSE_REPAIR_DURATION = 5;
 const MAX_PRODUCTION_LEVEL = 20;
 const MAX_GUNNER_LEVEL = 20;
 const MAX_CANNON_LEVEL = 20;
@@ -520,7 +521,7 @@ function choicePool() {
       id: "mechanicRole",
       mark: "修",
       title: "维修专精",
-      desc: "维修工更快修复受损火力点并处理产线故障",
+      desc: "维修工更快自动处理传送带故障",
       eligible: () => state.roleLevels.mechanic < 5,
       apply: () => { state.roleLevels.mechanic++; }
     },
@@ -582,9 +583,9 @@ function choicePool() {
     },
     {
       id: "waveRepair",
-      mark: "修+",
-      title: "维修工具",
-      desc: "搬运工维修火力点的速度提高 20%",
+      mark: "补",
+      title: "维修补给",
+      desc: "火力点维修完成时额外补充 1 发对应弹药",
       eligible: () => state.waveRepair < 3,
       apply: () => { state.waveRepair++; }
     },
@@ -617,20 +618,6 @@ function choicePool() {
       eligible: () => state.damageBonus < MAX_DAMAGE_BONUS - 0.001,
       apply: () => {
         state.damageBonus = Math.min(MAX_DAMAGE_BONUS, state.damageBonus + 0.12);
-      }
-    },
-    {
-      id: "gate",
-      mark: "盾",
-      title: "阵地加固",
-      desc: "所有已部署枪手和炮台恢复 1 点耐久",
-      eligible: () => [...state.gunnerHealth, ...state.cannonHealth]
-        .some(health => health < DEFENSE_MAX_HP),
-      apply: () => {
-        state.gunnerHealth = state.gunnerHealth.map(health =>
-          Math.min(DEFENSE_MAX_HP, health + 1));
-        state.cannonHealth = state.cannonHealth.map(health =>
-          Math.min(DEFENSE_MAX_HP, health + 1));
       }
     },
     {

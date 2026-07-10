@@ -241,6 +241,20 @@ function drawWorker(worker) {
   ctx.restore();
 }
 
+function drawRepairProgress() {
+  for (const worker of state.workers) {
+    if (worker.state !== "repairing" || !worker.targetDefense) continue;
+    const position = defensePosition(worker.targetDefense);
+    const remaining = clamp(worker.wait, 0, DEFENSE_REPAIR_DURATION);
+    const progress = 1 - remaining / DEFENSE_REPAIR_DURATION;
+    const y = position.y - 62;
+    fillRound(position.x - 28, y, 56, 17, 5, "rgba(23,35,28,0.9)");
+    text(`维修 ${remaining.toFixed(1)}s`, position.x, y + 7, 8, "#fff4c5");
+    fillRound(position.x - 25, y + 13, 50, 3, 1.5, "#3b4b42");
+    fillRound(position.x - 25, y + 13, 50 * progress, 3, 1.5, "#65d18a");
+  }
+}
+
 function drawEnemy(enemy) {
   const depth = roadDepthScale(enemy.y);
   const bob = Math.abs(Math.sin(enemy.phase)) * -1.5 * depth;
@@ -809,6 +823,7 @@ function draw() {
     const type = state.unlocks.mortar && i === state.cannonCount - 1 ? "mortar" : "cannon";
     drawCannon(CANNON_SLOTS[i], i, type);
   }
+  drawRepairProgress();
   drawBeltStatus();
   drawWaveLabel();
   drawParticles();

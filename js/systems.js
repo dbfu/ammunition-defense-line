@@ -512,9 +512,7 @@ function updateWorkers(dt) {
       worker.y += (targetY - worker.y) * Math.min(1, dt * 7);
       if (Math.abs(dx) < 3) {
         worker.state = "repairing";
-        const mechanicSpeed = worker.role === "mechanic" ? 1.45 : 1;
-        worker.wait = 0.95 /
-          (mechanicSpeed * (1 + (state.roleLevels.mechanic - 1) * 0.16 + state.waveRepair * 0.2));
+        worker.wait = DEFENSE_REPAIR_DURATION;
       }
     } else if (worker.state === "repairing") {
       const target = worker.targetDefense;
@@ -524,20 +522,28 @@ function updateWorkers(dt) {
         continue;
       }
       if (worker.wait <= 0) {
-        const health = Math.min(DEFENSE_MAX_HP, defenseHealth(target) + 1);
-        setDefenseHealth(target, health);
-        const position = defensePosition(target);
-        burst(position.x, position.y, "#65d18a", 8, 70);
-        addFloater(`维修 ${health}/${DEFENSE_MAX_HP}`, position.x, position.y - 48, "#65d18a");
-        beep(480, 0.055, "triangle", 0.025);
-        if (health >= DEFENSE_MAX_HP) {
-          setDefenseRepairWave(target, Infinity);
-          returnWorkerHome(worker);
-        } else {
-          const mechanicSpeed = worker.role === "mechanic" ? 1.45 : 1;
-          worker.wait = 0.95 /
-            (mechanicSpeed * (1 + (state.roleLevels.mechanic - 1) * 0.16 + state.waveRepair * 0.2));
+        setDefenseHealth(target, DEFENSE_MAX_HP);
+        setDefenseRepairWave(target, Infinity);
+        if (state.waveRepair > 0) {
+          if (target.kind === "gunner") {
+            const magazine = state.gunnerMagazines[target.index];
+            magazine.bullet += Math.min(
+              state.waveRepair,
+              state.gunnerMagCapacity - gunnerAmmoCount(target.index)
+            );
+          } else {
+            const magazine = state.cannonMagazines[target.index];
+            magazine.shell += Math.min(
+              state.waveRepair,
+              state.cannonMagCapacity - cannonAmmoCount(target.index)
+            );
+          }
         }
+        const position = defensePosition(target);
+        burst(position.x, position.y, "#65d18a", 14, 90);
+        addFloater("维修完成", position.x, position.y - 48, "#65d18a");
+        beep(480, 0.09, "triangle", 0.03);
+        returnWorkerHome(worker);
       }
     } else if (worker.state === "unloading") {
       if (worker.wait <= 0) worker.state = "returning";
