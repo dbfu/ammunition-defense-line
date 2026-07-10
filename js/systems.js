@@ -117,7 +117,9 @@ function spawnEnemy(forcedType = null, countSpawn = true) {
     attackFlash: 0,
     attackTarget: null,
     defenseBias: Math.random() < 0.5 ? "gunner" : "cannon",
-    homeOffset: rand(-34, 34)
+    homeOffset: rand(-34, 34),
+    defenseSide: Math.random() < 0.5 ? -1 : 1,
+    defenseSpacing: rand(24, 34)
   });
   if (countSpawn) state.spawned++;
 }
@@ -628,7 +630,11 @@ function damageEnemy(enemy, amount, projectile = null) {
     enemy.burn = Math.max(enemy.burn, 5);
     enemy.burnTimer = 0;
   }
-  if (ammoType === "he") enemy.y = Math.max(PLAY_TOP + 8, enemy.y - 25);
+  if (ammoType === "he") {
+    enemy.y = Math.max(PLAY_TOP + 8, enemy.y - 25);
+    if (enemy.movement === "attackingDefense") enemy.movement = "approachingDefense";
+    else if (enemy.movement === "attackingHome") enemy.movement = "breaching";
+  }
 
   enemy.hp -= adjusted;
   enemy.hit = 1;
@@ -710,20 +716,49 @@ function enemyAttackInterval(enemy) {
   return 1.12;
 }
 
-function performEnemyAttack(enemy) {
-  if (state.wallHealth <= 0 && state.defenseTransitionTimer > 0) return;
-  const target = state.wallHealth > 0
-    ? { kind: "wall", index: 0 }
-    : chooseEnemyDefenseTarget(enemy);
+function beginDefenseApproach(enemy) {
+  if (state.defenseTransitionTimer > 0) return;
+  const target = chooseEnemyDefenseTarget(enemy);
   enemy.attackTarget = target;
   if (!target) {
     enemy.movement = "breaching";
     enemy.attackTimer = rand(0.25, 0.45);
     return;
   }
+  enemy.movement = "approachingDefense";
+}
+
+function enemyDefenseAttackPoint(enemy, target) {
+  const position = defensePosition(target);
+  return {
+    x: position.x + enemy.defenseSide * enemy.defenseSpacing,
+    y: position.y + 5
+  };
+}
+
+function performEnemyAttack(enemy) {
+  if (state.wallHealth <= 0) {
+    beginDefenseApproach(enemy);
+    return;
+  }
+  const target = { kind: "wall", index: 0 };
+  enemy.attackTarget = target;
   if (state.defenseHitCooldown > 0) return;
   enemy.attackFlash = 0.24;
-  state.defenseHitCooldown = target.kind === "wall" ? 0.55 : 0.9;
+  state.defenseHitCooldown = 0.55;
+  damageDefense(target, enemy);
+  beep(105, 0.13, "sawtooth", 0.045);
+}
+
+function performDefenseAttack(enemy) {
+  const target = enemy.attackTarget;
+  if (!target || target.kind === "wall" || defenseHealth(target) <= 0) {
+    beginDefenseApproach(enemy);
+    return;
+  }
+  if (state.defenseHitCooldown > 0) return;
+  enemy.attackFlash = 0.24;
+  state.defenseHitCooldown = 0.9;
   damageDefense(target, enemy);
   beep(105, 0.13, "sawtooth", 0.045);
 }
@@ -1013,6 +1048,40 @@ function update(dt) {
         if (state.mode !== "playing") return;
         if (enemy.movement === "attacking") {
           enemy.attackTimer = enemyAttackInterval(enemy);
+        }
+      }
+    } else if (enemy.movement === "approachingDefense") {
+      const target = enemy.attackTarget;
+      if (!target || target.kind === "wall" || defenseHealth(target) <= 0) {
+        beginDefenseApproach(enemy);
+      } else {
+        const point = enemyDefenseAttackPoint(enemy, target);
+        const approachSpeed = Math.max(48, enemy.speed * 1.2);
+        const dx = point.x - enemy.x;
+        const dy = point.y - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const step = Math.min(distance, approachSpeed * dt);
+        enemy.x += dx / distance * step;
+        enemy.y += dy / distance * step;
+        if (distance < 3) {
+          enemy.x = point.x;
+          enemy.y = point.y;
+          enemy.movement = "attackingDefense";
+          enemy.attackTimer = rand(0.25, 0.55);
+        }
+      }
+    } else if (enemy.movement === "attackingDefense") {
+      const target = enemy.attackTarget;
+      if (!target || target.kind === "wall" || defenseHealth(target) <= 0) {
+        beginDefenseApproach(enemy);
+      } else {
+        enemy.attackTimer -= dt;
+        if (enemy.attackTimer <= 0) {
+          performDefenseAttack(enemy);
+          if (state.mode !== "playing") return;
+          if (enemy.movement === "attackingDefense") {
+            enemy.attackTimer = enemyAttackInterval(enemy);
+          }
         }
       }
     } else if (enemy.movement === "breaching") {

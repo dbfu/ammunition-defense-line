@@ -361,7 +361,9 @@ function drawEnemy(enemy) {
     ctx.fill();
   }
 
-  if (enemy.movement === "attacking" || enemy.movement === "attackingHome") {
+  if (enemy.movement === "attacking" ||
+      enemy.movement === "attackingDefense" ||
+      enemy.movement === "attackingHome") {
     ctx.save();
     ctx.translate(14, 0);
     ctx.rotate(-0.8 + Math.sin(enemy.phase * 1.6) * 0.38);
