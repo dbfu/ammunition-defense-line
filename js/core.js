@@ -44,6 +44,8 @@ const ROAD_HORIZON_Y = 116;
 const ENEMY_SPAWN_Y = 138;
 const GUNNER_MAG_CAPACITY = 5;
 const CANNON_MAG_CAPACITY = 2;
+const DEFENSE_MAX_HP = 3;
+const HOME_MAX_HP = 5;
 const MAX_PRODUCTION_LEVEL = 20;
 const MAX_GUNNER_LEVEL = 20;
 const MAX_CANNON_LEVEL = 20;
@@ -63,7 +65,7 @@ const state = {
   coins: 120,
   earned: 0,
   kills: 0,
-  lives: 5,
+  lives: HOME_MAX_HP,
   wave: 0,
   waveActive: false,
   waveClearTimer: null,
@@ -81,6 +83,10 @@ const state = {
   ammoStock: { bullet: 0, shell: 0, ap: 0, ice: 0, fire: 0, he: 0 },
   gunnerMagazines: [{ bullet: 5, ap: 0, ice: 0 }],
   cannonMagazines: [{ shell: 1, fire: 0, he: 0 }],
+  gunnerHealth: [DEFENSE_MAX_HP],
+  cannonHealth: [DEFENSE_MAX_HP],
+  gunnerRepairWave: [Infinity],
+  cannonRepairWave: [Infinity],
   gunTimers: [0],
   cannonTimers: [0],
   weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
@@ -103,7 +109,7 @@ const state = {
   ammoEfficiency: 0,
   killCoinBonus: 0,
   waveRepair: 0,
-  gateMax: 5,
+  gateMax: HOME_MAX_HP,
   mechanicTimer: 12,
   eventTimer: 14,
   beltEvent: null,
@@ -357,6 +363,10 @@ function gunnerAmmoCount(index) {
   return magazine ? Object.values(magazine).reduce((sum, value) => sum + value, 0) : 0;
 }
 
+function gunnerOperational(index) {
+  return index < state.gunnerCount && (state.gunnerHealth[index] || 0) > 0;
+}
+
 function gunnerAmmoTypes(index) {
   const magazine = state.gunnerMagazines[index];
   if (!magazine) return [];
@@ -366,6 +376,10 @@ function gunnerAmmoTypes(index) {
 function cannonAmmoCount(index) {
   const magazine = state.cannonMagazines[index];
   return magazine ? Object.values(magazine).reduce((sum, value) => sum + value, 0) : 0;
+}
+
+function cannonOperational(index) {
+  return index < state.cannonCount && (state.cannonHealth[index] || 0) > 0;
 }
 
 function cannonAmmoTypes(index) {
@@ -502,7 +516,7 @@ function choicePool() {
       id: "mechanicRole",
       mark: "修",
       title: "维修专精",
-      desc: "维修工更快修复城门并处理产线故障",
+      desc: "维修工更快修复受损火力点并处理产线故障",
       eligible: () => state.roleLevels.mechanic < 5,
       apply: () => { state.roleLevels.mechanic++; }
     },
@@ -565,8 +579,8 @@ function choicePool() {
     {
       id: "waveRepair",
       mark: "修+",
-      title: "波次整备",
-      desc: "每波结束后自动修复 1 点城门",
+      title: "维修工具",
+      desc: "搬运工维修火力点的速度提高 20%",
       eligible: () => state.waveRepair < 3,
       apply: () => { state.waveRepair++; }
     },
@@ -604,12 +618,15 @@ function choicePool() {
     {
       id: "gate",
       mark: "盾",
-      title: "加固闸门",
-      desc: "闸门生命上限和当前生命增加 1",
-      eligible: () => state.gateMax < 8,
+      title: "阵地加固",
+      desc: "所有已部署枪手和炮台恢复 1 点耐久",
+      eligible: () => [...state.gunnerHealth, ...state.cannonHealth]
+        .some(health => health < DEFENSE_MAX_HP),
       apply: () => {
-        state.gateMax++;
-        state.lives = Math.min(state.gateMax, state.lives + 1);
+        state.gunnerHealth = state.gunnerHealth.map(health =>
+          Math.min(DEFENSE_MAX_HP, health + 1));
+        state.cannonHealth = state.cannonHealth.map(health =>
+          Math.min(DEFENSE_MAX_HP, health + 1));
       }
     },
     {
@@ -639,7 +656,7 @@ function choicePool() {
       id: "emergencyRepair",
       mark: "援",
       title: "紧急支援",
-      desc: "修复闸门；满生命时改为获得 100 金币",
+      desc: "老家恢复 2 点生命；满生命时改为获得 100 金币",
       eligible: () => true,
       apply: () => {
         if (state.lives < state.gateMax) {
@@ -739,7 +756,7 @@ function resetStageState(mode = "playing") {
     time: 0,
     last: performance.now(),
     coins: 220,
-    lives: 5,
+    lives: HOME_MAX_HP,
     waveActive: false,
     waveClearTimer: null,
     waveTimer: 1.2,
@@ -756,6 +773,10 @@ function resetStageState(mode = "playing") {
     ammoStock: { bullet: 0, shell: 0, ap: 0, ice: 0, fire: 0, he: 0 },
     gunnerMagazines: [{ bullet: 5, ap: 0, ice: 0 }],
     cannonMagazines: [{ shell: 1, fire: 0, he: 0 }],
+    gunnerHealth: [DEFENSE_MAX_HP],
+    cannonHealth: [DEFENSE_MAX_HP],
+    gunnerRepairWave: [Infinity],
+    cannonRepairWave: [Infinity],
     gunTimers: [0],
     cannonTimers: [0],
     weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
@@ -778,7 +799,7 @@ function resetStageState(mode = "playing") {
     ammoEfficiency: 0,
     killCoinBonus: 0,
     waveRepair: 0,
-    gateMax: 5,
+    gateMax: HOME_MAX_HP,
     mechanicTimer: 12,
     eventTimer: 14,
     beltEvent: null,

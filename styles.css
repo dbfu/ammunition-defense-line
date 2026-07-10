@@ -276,7 +276,9 @@ h1 {
 }
 
 .help-panel {
+  max-height: 100%;
   padding: 22px 18px 18px;
+  overflow-y: auto;
 }
 
 .help-list {

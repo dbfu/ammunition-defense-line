@@ -15,8 +15,9 @@ function drawHeader() {
   strokeRound(181, 20, 78, 36, 18, "#17231c", 2);
   text(String(state.coins), 220, 38, 17, "#17231c");
 
-  for (let i = 0; i < state.gateMax; i++) {
-    drawHeart(337 + i * 10, 61, 4.4, i < state.lives ? "#ee5a48" : "#4d5b52");
+  text("老家", 315, 61, 8, "#9ac4a2");
+  for (let i = 0; i < HOME_MAX_HP; i++) {
+    drawHeart(340 + i * 11, 61, 4.4, i < state.lives ? "#ee5a48" : "#4d5b52");
   }
 }
 
@@ -160,7 +161,9 @@ function drawDepot() {
 }
 
 function drawWorker(worker) {
-  const walking = worker.state === "delivering" || worker.state === "returning";
+  const walking = worker.state === "delivering" ||
+    worker.state === "toRepair" ||
+    worker.state === "returning";
   const bob = walking ? Math.sin(worker.step) * 2 : 0;
   ctx.save();
   ctx.translate(worker.x, worker.y + bob);
@@ -221,6 +224,19 @@ function drawWorker(worker) {
     ctx.stroke();
     ctx.fillStyle = "#ffc43d";
     ctx.fillRect(9, 2, 9, 3);
+  } else if (worker.state === "toRepair" || worker.state === "repairing") {
+    ctx.save();
+    ctx.translate(13, -2);
+    ctx.rotate(worker.state === "repairing" ? Math.sin(worker.step) * 0.45 - 0.3 : -0.55);
+    ctx.strokeStyle = "#17231c";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, -7);
+    ctx.stroke();
+    ctx.fillStyle = "#a9b0a5";
+    ctx.fillRect(-6, -10, 12, 5);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -328,7 +344,43 @@ function drawEnemy(enemy) {
     ctx.fill();
   }
 
+  if (enemy.movement === "attacking") {
+    ctx.save();
+    ctx.translate(14, 0);
+    ctx.rotate(-0.8 + Math.sin(enemy.phase * 1.6) * 0.38);
+    ctx.strokeStyle = "#17231c";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -13);
+    ctx.stroke();
+    ctx.fillStyle = "#aeb5aa";
+    ctx.beginPath();
+    ctx.moveTo(-7, -15);
+    ctx.lineTo(8, -15);
+    ctx.lineTo(5, -9);
+    ctx.lineTo(-5, -9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
+
+  if (enemy.attackFlash > 0) {
+    ctx.save();
+    ctx.globalAlpha = clamp(enemy.attackFlash / 0.24, 0, 1);
+    ctx.strokeStyle = "#ffc43d";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(enemy.x - 14, enemy.y + 8);
+    ctx.lineTo(enemy.x + 8, enemy.y + 25);
+    ctx.moveTo(enemy.x - 5, enemy.y + 4);
+    ctx.lineTo(enemy.x + 15, enemy.y + 19);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   const barW = Math.max(24, 34 * s);
   const barY = enemy.y - 48 * s;
@@ -356,7 +408,51 @@ function drawGunnerMagazine(index) {
   }
 }
 
+function drawDefenseDurability(position, health, yOffset) {
+  const barWidth = 38;
+  fillRound(position.x - barWidth / 2, position.y + yOffset, barWidth, 4, 2, "rgba(23,35,28,0.74)");
+  fillRound(
+    position.x - barWidth / 2,
+    position.y + yOffset,
+    barWidth * clamp(health / DEFENSE_MAX_HP, 0, 1),
+    4,
+    2,
+    health <= 1 ? "#ee5a48" : "#65d18a"
+  );
+}
+
+function drawBrokenDefense(position, label, yOffset) {
+  ctx.save();
+  ctx.translate(position.x, position.y);
+  ctx.fillStyle = "rgba(23,35,28,0.36)";
+  ctx.beginPath();
+  ctx.ellipse(0, 18, 29, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#282e2a";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-13, 10);
+  ctx.lineTo(12, -11);
+  ctx.moveTo(-11, -9);
+  ctx.lineTo(14, 9);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(40,46,42,0.7)";
+  ctx.beginPath();
+  ctx.arc(-9, -12, 5, 0, Math.PI * 2);
+  ctx.arc(8, -16, 4, 0, Math.PI * 2);
+  ctx.fill();
+  fillRound(-24, 24, 48, 13, 6, "rgba(91,45,42,0.9)");
+  text(`${label} · 待维修`, 0, 30.5, 7, "#ffb09d");
+  ctx.restore();
+  drawDefenseDurability(position, 0, yOffset);
+}
+
 function drawGun(position, index) {
+  const health = state.gunnerHealth[index] || 0;
+  if (health <= 0) {
+    drawBrokenDefense(position, `枪${index + 1}`, 41);
+    return;
+  }
   const recoil = state.gunTimers[index] > gunCooldown() - 0.04 ? 3 : 0;
   ctx.save();
   ctx.translate(position.x, position.y);
@@ -402,9 +498,15 @@ function drawGun(position, index) {
   fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
   text(`${index + 1} · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
   ctx.restore();
+  drawDefenseDurability(position, health, 41);
 }
 
 function drawCannon(position, index, type = "cannon") {
+  const health = state.cannonHealth[index] || 0;
+  if (health <= 0) {
+    drawBrokenDefense(position, `炮${index + 1}`, 47);
+    return;
+  }
   const timer = type === "mortar" ? state.weaponTimers.mortar : state.cannonTimers[index];
   const cooldown = type === "mortar" ? mortarCooldown() : cannonCooldown();
   const recoil = timer > cooldown - 0.12 ? 5 : 0;
@@ -451,51 +553,61 @@ function drawCannon(position, index, type = "cannon") {
   fillRound(-22, 30, 44, 13, 6, "rgba(23,35,28,0.82)");
   text(`${index + 1} · 强${state.cannonLevel}`, 0, 36.5, 7, "#fff4c5");
   ctx.restore();
+  drawDefenseDurability(position, health, 47);
 }
 
 function drawExtraWeapons() {
   if (state.gunnerCount >= 2 && state.unlocks.machine) {
-    ctx.save();
-    ctx.translate(MACHINE.x, MACHINE.y);
-    fillRound(-13, 2, 26, 16, 5, "#485c4c");
-    strokeRound(-13, 2, 26, 16, 5, "#17231c", 2.5);
-    ctx.strokeStyle = "#17231c";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(0, 2);
-    ctx.lineTo(2, -25);
-    ctx.stroke();
-    text("MG", 0, 10, 7, "#fff4c5");
-    drawGunnerMagazine(1);
-    fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
-    text(`2 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
-    ctx.restore();
+    if (!gunnerOperational(1)) {
+      drawBrokenDefense(MACHINE, "枪2", 41);
+    } else {
+      ctx.save();
+      ctx.translate(MACHINE.x, MACHINE.y);
+      fillRound(-13, 2, 26, 16, 5, "#485c4c");
+      strokeRound(-13, 2, 26, 16, 5, "#17231c", 2.5);
+      ctx.strokeStyle = "#17231c";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.lineTo(2, -25);
+      ctx.stroke();
+      text("MG", 0, 10, 7, "#fff4c5");
+      drawGunnerMagazine(1);
+      fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
+      text(`2 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
+      ctx.restore();
+      drawDefenseDurability(MACHINE, state.gunnerHealth[1], 41);
+    }
   }
 
   if (state.gunnerCount >= 3 && state.unlocks.sniper) {
-    ctx.save();
-    ctx.translate(SNIPER.x, SNIPER.y);
-    ctx.fillStyle = "#344f69";
-    ctx.strokeStyle = "#17231c";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 4, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(3, -28);
-    ctx.stroke();
-    ctx.fillStyle = "#66d9ff";
-    ctx.beginPath();
-    ctx.arc(3, -19, 3, 0, Math.PI * 2);
-    ctx.fill();
-    drawGunnerMagazine(2);
-    fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
-    text(`3 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
-    ctx.restore();
+    if (!gunnerOperational(2)) {
+      drawBrokenDefense(SNIPER, "枪3", 41);
+    } else {
+      ctx.save();
+      ctx.translate(SNIPER.x, SNIPER.y);
+      ctx.fillStyle = "#344f69";
+      ctx.strokeStyle = "#17231c";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 4, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(3, -28);
+      ctx.stroke();
+      ctx.fillStyle = "#66d9ff";
+      ctx.beginPath();
+      ctx.arc(3, -19, 3, 0, Math.PI * 2);
+      ctx.fill();
+      drawGunnerMagazine(2);
+      fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
+      text(`3 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
+      ctx.restore();
+      drawDefenseDurability(SNIPER, state.gunnerHealth[2], 41);
+    }
   }
-
 }
 
 function drawProjectile(projectile) {

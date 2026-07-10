@@ -363,6 +363,17 @@ function drawDefenseDeck() {
 }
 
 function drawGate() {
+  const defenseHealthValues = [
+    ...state.gunnerHealth.slice(0, state.gunnerCount),
+    ...state.cannonHealth.slice(0, state.cannonCount)
+  ];
+  const defenseHealthTotal = defenseHealthValues
+    .reduce((sum, health) => sum + health, 0);
+  const defenseHealthMax = (state.gunnerCount + state.cannonCount) * DEFENSE_MAX_HP;
+  const destroyedCount = defenseHealthValues.filter(health => health <= 0).length;
+  const damageRatio = defenseHealthMax > 0
+    ? 1 - defenseHealthTotal / defenseHealthMax
+    : 1;
   ctx.fillStyle = "#26332e";
   ctx.fillRect(158, GATE_Y - 7, W - 158, 18);
   ctx.fillStyle = "#101a16";
@@ -377,12 +388,72 @@ function drawGate() {
     ctx.restore();
   }
 
+  for (let index = 0; index < destroyedCount; index++) {
+    const gapX = 184 + index * 38;
+    ctx.fillStyle = "#4d564b";
+    ctx.fillRect(gapX, GATE_Y - 8, 18, 20);
+    ctx.fillStyle = "#252f29";
+    ctx.fillRect(gapX + 4, GATE_Y + 7, 12, 6);
+  }
+
   for (const x of [165, 292, 412]) {
     fillRound(x - 10, GATE_Y - 15, 20, 29, 3, "#43524a");
     strokeRound(x - 10, GATE_Y - 15, 20, 29, 3, "#17231c", 2);
     ctx.fillStyle = "#d49b32";
     ctx.fillRect(x - 3, GATE_Y - 9, 6, 6);
   }
+
+  if (damageRatio > 0) {
+    ctx.strokeStyle = `rgba(238,90,72,${0.35 + damageRatio * 0.55})`;
+    ctx.lineWidth = 2;
+    const cracks = Math.ceil(damageRatio * 8);
+    for (let index = 0; index < cracks; index++) {
+      const x = 188 + index * 28;
+      ctx.beginPath();
+      ctx.moveTo(x, GATE_Y - 7);
+      ctx.lineTo(x - 5, GATE_Y + 1);
+      ctx.lineTo(x + 2, GATE_Y + 9);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawHome() {
+  const x = 296;
+  const baseY = SHOP_TOP - 2;
+  ctx.fillStyle = "rgba(14,24,18,0.32)";
+  ctx.beginPath();
+  ctx.ellipse(x, baseY - 1, 58, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  backgroundPolygon([
+    { x: x - 48, y: baseY - 36 },
+    { x, y: baseY - 66 },
+    { x: x + 48, y: baseY - 36 },
+    { x: x + 40, y: baseY - 30 },
+    { x, y: baseY - 53 },
+    { x: x - 40, y: baseY - 30 }
+  ], state.lives > 2 ? "#7f5b39" : "#79443b", "#17231c", 3);
+
+  fillRound(x - 41, baseY - 35, 82, 35, 3, state.lives > 0 ? "#526452" : "#3b403b");
+  strokeRound(x - 41, baseY - 35, 82, 35, 3, "#17231c", 3);
+  ctx.fillStyle = "#25352b";
+  ctx.fillRect(x - 10, baseY - 24, 20, 24);
+  ctx.fillStyle = state.lives > 0 ? "#ffc43d" : "#5a4037";
+  ctx.fillRect(x - 31, baseY - 26, 12, 10);
+  ctx.fillRect(x + 19, baseY - 26, 12, 10);
+  for (let index = 0; index < HOME_MAX_HP; index++) {
+    fillRound(
+      x - 24 + index * 10,
+      baseY - 10,
+      7,
+      4,
+      1.5,
+      index < state.lives ? "#ee5a48" : "#29352f"
+    );
+  }
+  fillRound(x - 25, baseY - 48, 50, 15, 4, "rgba(23,35,28,0.88)");
+  text("老家", x, baseY - 40.5, 9, "#fff4c5");
 }
 
 function drawDefensePad(position, large = false) {
@@ -465,6 +536,7 @@ function drawWorldBackground() {
   drawConveyor();
   drawDefenseDeck();
   drawGate();
+  drawHome();
   for (const slot of GUN_SLOTS) drawDefensePad(slot, false);
   for (const slot of CANNON_SLOTS) drawDefensePad(slot, true);
   drawDepotBuilding();

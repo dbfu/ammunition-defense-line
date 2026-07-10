@@ -17,6 +17,7 @@ function addWorker() {
     carrying: null,
     targetGunner: null,
     targetCannon: null,
+    targetDefense: null,
     wait: index * 0.18,
     step: rand(0, Math.PI * 2)
   });
@@ -27,6 +28,8 @@ function addGunner() {
   state.gunnerCount++;
   state.gunTimers.push(0);
   state.gunnerMagazines.push({ bullet: 0, ap: 0, ice: 0 });
+  state.gunnerHealth.push(DEFENSE_MAX_HP);
+  state.gunnerRepairWave.push(Infinity);
   const slot = GUN_SLOTS[state.gunnerCount - 1];
   addFloater(`枪手 ${state.gunnerCount}/3`, slot.x, slot.y - 48, "#ee6d55");
 }
@@ -36,6 +39,8 @@ function addCannon() {
   state.cannonCount++;
   state.cannonTimers.push(0);
   state.cannonMagazines.push({ shell: 0, fire: 0, he: 0 });
+  state.cannonHealth.push(DEFENSE_MAX_HP);
+  state.cannonRepairWave.push(Infinity);
   const slot = CANNON_SLOTS[state.cannonCount - 1];
   addFloater(`炮台 ${state.cannonCount}/3`, slot.x, slot.y - 48, "#ff9d43");
 }
@@ -106,7 +111,12 @@ function spawnEnemy(forcedType = null, countSpawn = true) {
     shield: type === "boss" ? (wave.shield || 360) : 0,
     maxShield: type === "boss" ? (wave.shield || 360) : 0,
     bossTimer: type === "boss" ? 4.5 : 0,
-    bossPhase: 0
+    bossPhase: 0,
+    movement: "advancing",
+    attackTimer: rand(0.35, 0.65),
+    attackFlash: 0,
+    attackTarget: null,
+    defenseBias: Math.random() < 0.5 ? "gunner" : "cannon"
   });
   if (countSpawn) state.spawned++;
 }
@@ -222,6 +232,7 @@ function findGunnerLoadTarget(worker = null) {
   let bestIndex = null;
   let bestFill = Infinity;
   for (let index = 0; index < state.gunnerCount; index++) {
+    if (!gunnerOperational(index)) continue;
     const effectiveFill = gunnerAmmoCount(index) + reservedBulletsForGunner(index, worker);
     if (effectiveFill < state.gunnerMagCapacity && effectiveFill < bestFill) {
       bestFill = effectiveFill;
@@ -259,6 +270,7 @@ function findCannonLoadTarget(worker = null) {
   let bestIndex = null;
   let bestFill = Infinity;
   for (let index = 0; index < state.cannonCount; index++) {
+    if (!cannonOperational(index)) continue;
     const effectiveFill = cannonAmmoCount(index) + reservedShellsForCannon(index, worker);
     if (effectiveFill < state.cannonMagCapacity && effectiveFill < bestFill) {
       bestFill = effectiveFill;
@@ -278,10 +290,20 @@ function totalReservedShells() {
 }
 
 function chooseCargo(worker) {
-  const bulletCap = state.gunnerCount * state.gunnerMagCapacity;
-  const shellCap = state.cannonCount * state.cannonMagCapacity;
-  const bulletRatio = (totalAmmo("bullet") + totalReservedBullets()) / bulletCap;
-  const shellRatio = (totalAmmo("shell") + totalReservedShells()) / shellCap;
+  const activeGunners = state.gunnerHealth
+    .slice(0, state.gunnerCount)
+    .filter(health => health > 0).length;
+  const activeCannons = state.cannonHealth
+    .slice(0, state.cannonCount)
+    .filter(health => health > 0).length;
+  const bulletCap = activeGunners * state.gunnerMagCapacity;
+  const shellCap = activeCannons * state.cannonMagCapacity;
+  const bulletRatio = bulletCap > 0
+    ? (totalAmmo("bullet") + totalReservedBullets()) / bulletCap
+    : Infinity;
+  const shellRatio = shellCap > 0
+    ? (totalAmmo("shell") + totalReservedShells()) / shellCap
+    : Infinity;
   const bulletAvailable = stockTotal("bullet") > 0 && findGunnerLoadTarget(worker) !== null;
   const shellAvailable = stockTotal("shell") > 0 && findCannonLoadTarget(worker) !== null;
   let family = null;
@@ -300,6 +322,73 @@ function chooseCargo(worker) {
   return order.find(type => state.ammoStock[type] > 0) || null;
 }
 
+function defenseHealth(target) {
+  return target.kind === "gunner"
+    ? state.gunnerHealth[target.index]
+    : state.cannonHealth[target.index];
+}
+
+function defenseRepairWave(target) {
+  return target.kind === "gunner"
+    ? state.gunnerRepairWave[target.index]
+    : state.cannonRepairWave[target.index];
+}
+
+function defensePosition(target) {
+  return target.kind === "gunner"
+    ? GUN_SLOTS[target.index]
+    : CANNON_SLOTS[target.index];
+}
+
+function setDefenseHealth(target, health) {
+  if (target.kind === "gunner") state.gunnerHealth[target.index] = health;
+  else state.cannonHealth[target.index] = health;
+}
+
+function setDefenseRepairWave(target, wave) {
+  if (target.kind === "gunner") state.gunnerRepairWave[target.index] = wave;
+  else state.cannonRepairWave[target.index] = wave;
+}
+
+function defenseTargetKey(target) {
+  return `${target.kind}-${target.index}`;
+}
+
+function repairableDefenses() {
+  const targets = [];
+  for (let index = 0; index < state.gunnerCount; index++) {
+    const target = { kind: "gunner", index };
+    if (defenseHealth(target) < DEFENSE_MAX_HP && state.wave >= defenseRepairWave(target)) {
+      targets.push(target);
+    }
+  }
+  for (let index = 0; index < state.cannonCount; index++) {
+    const target = { kind: "cannon", index };
+    if (defenseHealth(target) < DEFENSE_MAX_HP && state.wave >= defenseRepairWave(target)) {
+      targets.push(target);
+    }
+  }
+  return targets.sort((a, b) => defenseHealth(a) - defenseHealth(b));
+}
+
+function findRepairTarget(worker = null) {
+  const reserved = new Set(state.workers
+    .filter(candidate =>
+      candidate !== worker &&
+      candidate.targetDefense &&
+      (candidate.state === "toRepair" || candidate.state === "repairing"))
+    .map(candidate => defenseTargetKey(candidate.targetDefense)));
+  return repairableDefenses().find(target => !reserved.has(defenseTargetKey(target))) || null;
+}
+
+function returnWorkerHome(worker) {
+  worker.carrying = null;
+  worker.targetGunner = null;
+  worker.targetCannon = null;
+  worker.targetDefense = null;
+  worker.state = "returning";
+}
+
 function updateWorkers(dt) {
   for (const worker of state.workers) {
     worker.step += dt * 9;
@@ -310,6 +399,13 @@ function updateWorkers(dt) {
     const speed = (64 + state.porterLevel * 7) * roleSpeed;
 
     if (worker.state === "idle" && worker.wait <= 0) {
+      const repairTarget = findRepairTarget(worker);
+      if (repairTarget) {
+        worker.targetDefense = repairTarget;
+        worker.state = "toRepair";
+        worker.wait = 0;
+        continue;
+      }
       const cargo = chooseCargo(worker);
       if (cargo) {
         const family = ammoMeta[cargo].family;
@@ -332,25 +428,23 @@ function updateWorkers(dt) {
       const family = ammoMeta[worker.carrying].family;
       if (family === "bullet" &&
           (worker.targetGunner === null || worker.targetGunner >= state.gunnerCount ||
+           !gunnerOperational(worker.targetGunner) ||
            gunnerAmmoCount(worker.targetGunner) >= state.gunnerMagCapacity)) {
         worker.targetGunner = findGunnerLoadTarget(worker);
         if (worker.targetGunner === null) {
           state.ammoStock[worker.carrying]++;
-          worker.carrying = null;
-          worker.targetGunner = null;
-          worker.state = "returning";
+          returnWorkerHome(worker);
           continue;
         }
       }
       if (family === "shell" &&
           (worker.targetCannon === null || worker.targetCannon >= state.cannonCount ||
+           !cannonOperational(worker.targetCannon) ||
            cannonAmmoCount(worker.targetCannon) >= state.cannonMagCapacity)) {
         worker.targetCannon = findCannonLoadTarget(worker);
         if (worker.targetCannon === null) {
           state.ammoStock[worker.carrying]++;
-          worker.carrying = null;
-          worker.targetCannon = null;
-          worker.state = "returning";
+          returnWorkerHome(worker);
           continue;
         }
       }
@@ -398,8 +492,51 @@ function updateWorkers(dt) {
         worker.carrying = null;
         worker.targetGunner = null;
         worker.targetCannon = null;
+        worker.targetDefense = null;
         worker.state = "unloading";
         worker.wait = 0.22;
+      }
+    } else if (worker.state === "toRepair") {
+      const target = worker.targetDefense;
+      if (!target || defenseHealth(target) >= DEFENSE_MAX_HP ||
+          state.wave < defenseRepairWave(target)) {
+        returnWorkerHome(worker);
+        continue;
+      }
+      const position = defensePosition(target);
+      const targetX = position.x - 27;
+      const targetY = position.y + 10 + (worker.index % 2) * 7;
+      const dx = targetX - worker.x;
+      worker.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
+      worker.y += (targetY - worker.y) * Math.min(1, dt * 7);
+      if (Math.abs(dx) < 3) {
+        worker.state = "repairing";
+        const mechanicSpeed = worker.role === "mechanic" ? 1.45 : 1;
+        worker.wait = 0.95 /
+          (mechanicSpeed * (1 + (state.roleLevels.mechanic - 1) * 0.16 + state.waveRepair * 0.2));
+      }
+    } else if (worker.state === "repairing") {
+      const target = worker.targetDefense;
+      if (!target || defenseHealth(target) >= DEFENSE_MAX_HP ||
+          state.wave < defenseRepairWave(target)) {
+        returnWorkerHome(worker);
+        continue;
+      }
+      if (worker.wait <= 0) {
+        const health = Math.min(DEFENSE_MAX_HP, defenseHealth(target) + 1);
+        setDefenseHealth(target, health);
+        const position = defensePosition(target);
+        burst(position.x, position.y, "#65d18a", 8, 70);
+        addFloater(`维修 ${health}/${DEFENSE_MAX_HP}`, position.x, position.y - 48, "#65d18a");
+        beep(480, 0.055, "triangle", 0.025);
+        if (health >= DEFENSE_MAX_HP) {
+          setDefenseRepairWave(target, Infinity);
+          returnWorkerHome(worker);
+        } else {
+          const mechanicSpeed = worker.role === "mechanic" ? 1.45 : 1;
+          worker.wait = 0.95 /
+            (mechanicSpeed * (1 + (state.roleLevels.mechanic - 1) * 0.16 + state.waveRepair * 0.2));
+        }
       }
     } else if (worker.state === "unloading") {
       if (worker.wait <= 0) worker.state = "returning";
@@ -469,6 +606,82 @@ function damageEnemy(enemy, amount, projectile = null) {
   if (enemy.hp <= 0) defeatEnemy(enemy);
 }
 
+function activeDefenseTargets() {
+  const targets = [];
+  for (let index = 0; index < state.gunnerCount; index++) {
+    if (gunnerOperational(index)) targets.push({ kind: "gunner", index });
+  }
+  for (let index = 0; index < state.cannonCount; index++) {
+    if (cannonOperational(index)) targets.push({ kind: "cannon", index });
+  }
+  return targets;
+}
+
+function chooseEnemyDefenseTarget(enemy) {
+  const candidates = activeDefenseTargets();
+  if (candidates.length === 0) return null;
+  return candidates.reduce((best, candidate) => {
+    const position = defensePosition(candidate);
+    const preferencePenalty = candidate.kind === enemy.defenseBias ? 0 : 20;
+    const score = Math.abs(position.x - enemy.x) + preferencePenalty + defenseHealth(candidate) * 2;
+    if (!best || score < best.score) return { target: candidate, score };
+    return best;
+  }, null).target;
+}
+
+function damageDefense(target, enemy) {
+  const health = Math.max(0, defenseHealth(target) - 1);
+  setDefenseHealth(target, health);
+  const repairWave = defenseRepairWave(target);
+  const nextRepairWave = state.wave + 1;
+  setDefenseRepairWave(
+    target,
+    Number.isFinite(repairWave) ? Math.max(repairWave, nextRepairWave) : nextRepairWave
+  );
+  const position = defensePosition(target);
+  state.flash = 0.3;
+  burst(position.x, position.y, health > 0 ? "#ffb04a" : "#ee5a48", 16, 115);
+  addFloater(
+    health > 0 ? `耐久 ${health}/${DEFENSE_MAX_HP}` : "阵地失守",
+    position.x,
+    position.y - 50,
+    health > 0 ? "#ffc43d" : "#ff8874"
+  );
+
+  if (health <= 0) {
+    if (target.kind === "gunner") {
+      state.gunnerMagazines[target.index] = { bullet: 0, ap: 0, ice: 0 };
+    } else {
+      state.cannonMagazines[target.index] = { shell: 0, fire: 0, he: 0 };
+    }
+    enemy.attackTarget = null;
+  }
+}
+
+function enemyAttackInterval(enemy) {
+  if (enemy.type === "boss") return 0.68;
+  if (enemy.type === "runner") return 0.86;
+  if (enemy.type === "tank") return 1.28;
+  if (enemy.type === "saboteur") return 1;
+  return 1.12;
+}
+
+function performEnemyAttack(enemy) {
+  const target = chooseEnemyDefenseTarget(enemy);
+  enemy.attackTarget = target;
+  enemy.attackFlash = 0.24;
+  if (target) {
+    damageDefense(target, enemy);
+  } else {
+    state.lives = Math.max(0, state.lives - 1);
+    state.flash = 0.65;
+    burst(ROAD.x + ROAD.w / 2, 642, "#ee5a48", 24, 150);
+    addFloater(`老家 -1`, ROAD.x + ROAD.w / 2, 610, "#ff8874");
+    if (state.lives <= 0) endGame(false);
+  }
+  beep(target ? 105 : 78, target ? 0.13 : 0.24, "sawtooth", target ? 0.045 : 0.065);
+}
+
 function startBeltEvent(type, duration = 7) {
   state.beltEvent = type;
   state.eventDuration = duration;
@@ -507,9 +720,6 @@ function updateEvents(dt) {
     if (state.beltEvent === "jam") {
       state.beltEvent = null;
       addFloater("维修完成", BELT.x + BELT.w / 2, 140, "#65d18a");
-    } else if (state.lives < state.gateMax) {
-      state.lives++;
-      addFloater("闸门 +1", ROAD.x + 28, GATE_Y - 18, "#65d18a");
     }
     state.mechanicTimer = Math.max(7, 19 - state.roleLevels.mechanic * 2);
   }
@@ -552,6 +762,7 @@ function updateWeapons(dt) {
   }
 
   for (let i = 0; i < state.gunnerCount; i++) {
+    if (!gunnerOperational(i)) continue;
     const specialSlot = (i === 1 && state.unlocks.machine) || (i === 2 && state.unlocks.sniper);
     if (specialSlot || !front || state.gunTimers[i] > 0) continue;
     const ammo = takeAmmo("bullet", i);
@@ -562,6 +773,7 @@ function updateWeapons(dt) {
   }
 
   for (let i = 0; i < state.cannonCount; i++) {
+    if (!cannonOperational(i)) continue;
     const mortarSlot = state.unlocks.mortar && i === state.cannonCount - 1;
     if (mortarSlot || !front || state.cannonTimers[i] > 0) continue;
     const ammo = takeAmmo("shell", i);
@@ -571,7 +783,8 @@ function updateWeapons(dt) {
     }
   }
 
-  if (front && state.gunnerCount >= 2 && state.unlocks.machine && state.weaponTimers.machine <= 0) {
+  if (front && state.gunnerCount >= 2 && gunnerOperational(1) &&
+      state.unlocks.machine && state.weaponTimers.machine <= 0) {
     const ammo = takeAmmo("bullet", 1);
     if (ammo) {
       spawnProjectile(ammo, front, "machine");
@@ -579,7 +792,8 @@ function updateWeapons(dt) {
     }
   }
 
-  if (state.gunnerCount >= 3 && state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
+  if (state.gunnerCount >= 3 && gunnerOperational(2) &&
+      state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
     const heavy = priorityTarget("heavy");
     const ammo = heavy ? takeAmmo("bullet", 2) : null;
     if (ammo) {
@@ -588,7 +802,8 @@ function updateWeapons(dt) {
     }
   }
 
-  if (front && state.unlocks.mortar && state.weaponTimers.mortar <= 0) {
+  if (front && state.unlocks.mortar && cannonOperational(state.cannonCount - 1) &&
+      state.weaponTimers.mortar <= 0) {
     const mortarIndex = state.cannonCount - 1;
     const ammo = takeAmmo("shell", mortarIndex);
     if (ammo) {
@@ -678,11 +893,6 @@ function update(dt) {
       state.coins += bonus;
       state.earned += bonus;
       addFloater(`波次奖励 +${bonus}`, ROAD.x + ROAD.w / 2, 145, "#fff4c5");
-      const repaired = Math.min(state.waveRepair, state.gateMax - state.lives);
-      if (repaired > 0) {
-        state.lives += repaired;
-        addFloater(`整备修复 +${repaired}`, ROAD.x + 28, GATE_Y - 18, "#65d18a");
-      }
       showChoices();
       return;
     }
@@ -703,12 +913,29 @@ function update(dt) {
 
   for (const enemy of state.enemies) {
     enemy.slow = Math.max(0, enemy.slow - dt);
-    const slowFactor = enemy.slow > 0 ? 0.52 : 1;
-    enemy.y += enemy.speed * slowFactor * dt;
     enemy.phase += dt * 5;
-    const laneSway = Math.sin(enemy.phase * 0.45 + enemy.lane * 8) * 1.6 * roadDepthScale(enemy.y);
-    enemy.x = roadPointForLane(enemy.y, enemy.lane) + laneSway;
     enemy.hit = Math.max(0, enemy.hit - dt * 5);
+    enemy.attackFlash = Math.max(0, enemy.attackFlash - dt);
+
+    if (enemy.movement === "advancing") {
+      const slowFactor = enemy.slow > 0 ? 0.52 : 1;
+      enemy.y += enemy.speed * slowFactor * dt;
+      const laneSway = Math.sin(enemy.phase * 0.45 + enemy.lane * 8) * 1.6 * roadDepthScale(enemy.y);
+      enemy.x = roadPointForLane(enemy.y, enemy.lane) + laneSway;
+      if (enemy.y >= GATE_Y - 5) {
+        enemy.y = GATE_Y - 5;
+        enemy.x = roadPointForLane(enemy.y, enemy.lane);
+        enemy.movement = "attacking";
+        enemy.attackTimer = rand(0.35, 0.62);
+      }
+    } else {
+      enemy.attackTimer -= dt;
+      if (enemy.attackTimer <= 0) {
+        performEnemyAttack(enemy);
+        if (state.mode !== "playing") return;
+        enemy.attackTimer = enemyAttackInterval(enemy);
+      }
+    }
 
     if (enemy.burn > 0) {
       enemy.burn -= dt;
@@ -719,6 +946,7 @@ function update(dt) {
         burst(enemy.x, enemy.y, "#ff7048", 3, 35);
       }
     }
+    if (!state.enemies.includes(enemy)) continue;
 
     if (enemy.type === "saboteur" && !enemy.sabotageDone && enemy.y > 340) {
       enemy.sabotageDone = true;
@@ -739,21 +967,6 @@ function update(dt) {
           addFloater("冲击产线", BELT.x + BELT.w / 2, 185, "#ff8874");
         }
         enemy.bossTimer = enemy.shield > 0 ? 5.2 : 3.9;
-      }
-    }
-  }
-
-  for (let i = state.enemies.length - 1; i >= 0; i--) {
-    const enemy = state.enemies[i];
-    if (enemy.y >= GATE_Y) {
-      state.enemies.splice(i, 1);
-      state.lives--;
-      state.flash = 0.55;
-      burst(enemy.x, GATE_Y, "#ee5a48", 20, 145);
-      beep(92, 0.22, "sawtooth", 0.06);
-      if (state.lives <= 0) {
-        endGame(false);
-        return;
       }
     }
   }
