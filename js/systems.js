@@ -1,0 +1,855 @@
+"use strict";
+
+function addWorker() {
+  if (state.porterLevel >= 6) return;
+  const index = state.porterLevel;
+  const roles = ["porter", "loader", "dispatcher", "mechanic"];
+  const role = roles[index % roles.length];
+  state.porterLevel++;
+  state.workers.push({
+    index,
+    role,
+    x: PICKUP_X - (index % 2) * 9,
+    y: 606 + (index % 3) * 13,
+    homeX: PICKUP_X - (index % 2) * 9,
+    homeY: 606 + (index % 3) * 13,
+    state: "idle",
+    carrying: null,
+    targetGunner: null,
+    targetCannon: null,
+    wait: index * 0.18,
+    step: rand(0, Math.PI * 2)
+  });
+}
+
+function addGunner() {
+  if (state.gunnerCount >= 3) return;
+  state.gunnerCount++;
+  state.gunTimers.push(0);
+  state.gunnerMagazines.push({ bullet: 0, ap: 0, ice: 0 });
+  const slot = GUN_SLOTS[state.gunnerCount - 1];
+  addFloater(`枪手 ${state.gunnerCount}/3`, slot.x, slot.y - 48, "#ee6d55");
+}
+
+function addCannon() {
+  if (state.cannonCount >= 3) return;
+  state.cannonCount++;
+  state.cannonTimers.push(0);
+  state.cannonMagazines.push({ shell: 0, fire: 0, he: 0 });
+  const slot = CANNON_SLOTS[state.cannonCount - 1];
+  addFloater(`炮台 ${state.cannonCount}/3`, slot.x, slot.y - 48, "#ff9d43");
+}
+
+function spawnAmmo() {
+  const baseShellChance = state.priority === "shell" ? 0.72
+    : state.priority === "bullet" ? 0.16
+    : clamp(0.28 + state.cannonCount * 0.04 + state.cannonLevel * 0.015, 0.32, 0.48);
+  const family = Math.random() < baseShellChance ? "shell" : "bullet";
+  const special = family === "bullet"
+    ? ["ap", "ice"].filter(key => state.unlocks[key])
+    : ["fire", "he"].filter(key => state.unlocks[key]);
+  const kind = special.length > 0 && Math.random() < 0.24
+    ? special[Math.floor(Math.random() * special.length)]
+    : family;
+  const isShell = ammoMeta[kind].family === "shell";
+  const lane = rand(0.12, 0.88);
+  state.ammoDrops.push({
+    x: beltPointForLane(PLAY_TOP, lane),
+    y: PLAY_TOP - 18,
+    lane,
+    kind,
+    r: isShell ? 12 : 10,
+    spin: rand(-0.16, 0.16),
+    pulse: rand(0, Math.PI * 2)
+  });
+}
+
+function spawnEnemy(forcedType = null, countSpawn = true) {
+  const wave = waveBook[state.wave];
+  let type = forcedType || wave.type;
+  if (type === "mixed") {
+    const difficulty = state.wave / Math.max(1, waveBook.length - 1);
+    const roll = Math.random();
+    const tankChance = 0.12 + difficulty * 0.18;
+    const saboteurChance = 0.12 + difficulty * 0.08;
+    const runnerChance = 0.18 + difficulty * 0.08;
+    type = roll < tankChance ? "tank"
+      : roll < tankChance + saboteurChance ? "saboteur"
+      : roll < tankChance + saboteurChance + runnerChance ? "runner"
+      : "grunt";
+  }
+
+  const scale = type === "boss" ? 1.55 : type === "tank" ? 1.18 : type === "runner" ? 0.82 : type === "saboteur" ? 0.92 : 1;
+  const hpMultiplier = type === "tank" ? 1.75 : type === "runner" ? 0.72 : type === "saboteur" ? 0.9 : 1;
+  const speedMultiplier = type === "tank" ? 0.68 : type === "runner" ? 1.48 : type === "saboteur" ? 1.16 : 1;
+  const baseHp = forcedType ? 82 + state.wave * 18 : wave.hp;
+  const hp = baseHp * hpMultiplier;
+  const lane = type === "boss" ? 0.55 : rand(0.08, 0.92);
+
+  state.enemies.push({
+    x: roadPointForLane(ENEMY_SPAWN_Y, lane),
+    y: ENEMY_SPAWN_Y,
+    lane,
+    type,
+    scale,
+    hp,
+    maxHp: hp,
+    speed: wave.speed * speedMultiplier,
+    reward: Math.round((forcedType ? 22 : wave.reward) * hpMultiplier),
+    phase: rand(0, Math.PI * 2),
+    hit: 0,
+    armor: type === "tank" || type === "boss",
+    slow: 0,
+    burn: 0,
+    burnTimer: 0,
+    sabotageDone: false,
+    shield: type === "boss" ? (wave.shield || 360) : 0,
+    maxShield: type === "boss" ? (wave.shield || 360) : 0,
+    bossTimer: type === "boss" ? 4.5 : 0,
+    bossPhase: 0
+  });
+  if (countSpawn) state.spawned++;
+}
+
+function spawnProjectile(ammoType, target, weapon = "gun") {
+  const family = ammoMeta[ammoType].family;
+  const gunIndex = weapon.startsWith("gun-") ? Number(weapon.split("-")[1]) : -1;
+  const cannonIndex = weapon.startsWith("cannon-") ? Number(weapon.split("-")[1]) : -1;
+  const mortarIndex = weapon.startsWith("mortar-") ? Number(weapon.split("-")[1]) : -1;
+  const origin = weapon === "machine" ? MACHINE
+    : weapon === "sniper" ? SNIPER
+    : gunIndex >= 0 ? GUN_SLOTS[gunIndex]
+    : mortarIndex >= 0 ? CANNON_SLOTS[mortarIndex]
+    : cannonIndex >= 0 ? CANNON_SLOTS[cannonIndex]
+    : family === "shell" ? CANNON
+    : GUN;
+  const gunnerMultiplier = 1 + (state.gunnerLevel - 1) * 0.1;
+  const baseDamage = weapon === "machine" ? (8 + state.productionLevel) * gunnerMultiplier
+    : weapon === "sniper" ? (48 + state.productionLevel * 4) * gunnerMultiplier
+    : mortarIndex >= 0 ? 44 + state.cannonLevel * 12
+    : family === "shell" ? 54 + state.cannonLevel * 20
+    : 13 + state.productionLevel * 2 + state.gunnerLevel * 3;
+  const critical = Math.random() < state.critChance;
+  const damage = baseDamage * (critical ? 1.75 : 1);
+  const startY = origin.y - 2;
+  const dx = target.x - origin.x;
+  const dy = target.y - startY;
+  const length = Math.hypot(dx, dy) || 1;
+  const speed = family === "shell" ? 350 : weapon === "sniper" ? 720 : 560;
+  const isMortar = mortarIndex >= 0;
+  state.projectiles.push({
+    kind: family,
+    ammoType,
+    weapon,
+    target,
+    aimX: target.x,
+    aimY: target.y,
+    retargetStartX: target.x,
+    retargetStartY: target.y,
+    retargetProgress: 1,
+    retargetDuration: family === "shell" ? 0.32 : 0.22,
+    x: origin.x,
+    y: startY,
+    vx: dx / length * speed,
+    vy: dy / length * speed,
+    damage,
+    critical,
+    criticalShown: false,
+    r: family === "shell" ? 7 : weapon === "sniper" ? 4.5 : 3.5,
+    travelled: 0,
+    initialDistance: length,
+    progress: 0,
+    muzzleHeight: family === "shell" ? 34 : 28,
+    arcHeight: family === "shell" ? (isMortar ? 104 : 72) : 0,
+    height: family === "shell" ? 34 : 28
+  });
+  burst(origin.x, origin.y - 28, ammoMeta[ammoType].color, family === "shell" ? 9 : 3, 70);
+  beep(family === "shell" ? 118 : weapon === "sniper" ? 210 : 310, family === "shell" ? 0.1 : 0.025, "square", family === "shell" ? 0.055 : 0.018);
+}
+
+function burst(x, y, color, count, speed = 80) {
+  for (let i = 0; i < count; i++) {
+    const angle = rand(0, Math.PI * 2);
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * rand(speed * 0.35, speed),
+      vy: Math.sin(angle) * rand(speed * 0.35, speed),
+      life: rand(0.25, 0.55),
+      maxLife: 0.55,
+      size: rand(2, 5),
+      color
+    });
+  }
+}
+
+function addFloater(value, x, y, color = "#fff4c5") {
+  state.floaters.push({ value, x, y, life: 0.8, color });
+}
+
+function storeAmmo(ammo) {
+  state.ammoStock[ammo.kind]++;
+  const meta = ammoMeta[ammo.kind];
+  const color = meta.color;
+  burst(ammo.x, DEPOT.y - 25, color, 7, 90);
+  addFloater(`${meta.label} +1`, DEPOT.x, DEPOT.y - 42, color);
+  beep(meta.family === "shell" ? 460 : 560, 0.04, "triangle", 0.025);
+}
+
+function stockTotal(family) {
+  return Object.entries(state.ammoStock)
+    .filter(([key]) => ammoMeta[key].family === family)
+    .reduce((sum, [, value]) => sum + value, 0);
+}
+
+function bulletLoadAmount(worker) {
+  const loaderLevel = state.roleLevels.loader - 1;
+  const specialistBonus = worker.role === "loader" ? Math.floor(loaderLevel / 2) : 0;
+  return 2 + loaderLevel + specialistBonus;
+}
+
+function reservedBulletsForGunner(index, excludedWorker = null) {
+  return state.workers.reduce((sum, worker) => {
+    if (worker === excludedWorker || worker.state !== "delivering" || worker.targetGunner !== index || !worker.carrying) {
+      return sum;
+    }
+    if (ammoMeta[worker.carrying].family !== "bullet") return sum;
+    return sum + bulletLoadAmount(worker);
+  }, 0);
+}
+
+function findGunnerLoadTarget(worker = null) {
+  let bestIndex = null;
+  let bestFill = Infinity;
+  for (let index = 0; index < state.gunnerCount; index++) {
+    const effectiveFill = gunnerAmmoCount(index) + reservedBulletsForGunner(index, worker);
+    if (effectiveFill < state.gunnerMagCapacity && effectiveFill < bestFill) {
+      bestFill = effectiveFill;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
+}
+
+function totalReservedBullets() {
+  return state.workers.reduce((sum, worker) => {
+    if (worker.state !== "delivering" || !worker.carrying || ammoMeta[worker.carrying].family !== "bullet") {
+      return sum;
+    }
+    return sum + bulletLoadAmount(worker);
+  }, 0);
+}
+
+function shellLoadAmount(worker) {
+  const loaderBonus = state.roleLevels.loader - 1 + (worker.role === "loader" ? 2 : 0);
+  return 1 + Math.floor((state.productionLevel - 1) / 3) + Math.floor(loaderBonus / 2);
+}
+
+function reservedShellsForCannon(index, excludedWorker = null) {
+  return state.workers.reduce((sum, worker) => {
+    if (worker === excludedWorker || worker.state !== "delivering" || worker.targetCannon !== index || !worker.carrying) {
+      return sum;
+    }
+    if (ammoMeta[worker.carrying].family !== "shell") return sum;
+    return sum + shellLoadAmount(worker);
+  }, 0);
+}
+
+function findCannonLoadTarget(worker = null) {
+  let bestIndex = null;
+  let bestFill = Infinity;
+  for (let index = 0; index < state.cannonCount; index++) {
+    const effectiveFill = cannonAmmoCount(index) + reservedShellsForCannon(index, worker);
+    if (effectiveFill < state.cannonMagCapacity && effectiveFill < bestFill) {
+      bestFill = effectiveFill;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
+}
+
+function totalReservedShells() {
+  return state.workers.reduce((sum, worker) => {
+    if (worker.state !== "delivering" || !worker.carrying || ammoMeta[worker.carrying].family !== "shell") {
+      return sum;
+    }
+    return sum + shellLoadAmount(worker);
+  }, 0);
+}
+
+function chooseCargo(worker) {
+  const bulletCap = state.gunnerCount * state.gunnerMagCapacity;
+  const shellCap = state.cannonCount * state.cannonMagCapacity;
+  const bulletRatio = (totalAmmo("bullet") + totalReservedBullets()) / bulletCap;
+  const shellRatio = (totalAmmo("shell") + totalReservedShells()) / shellCap;
+  const bulletAvailable = stockTotal("bullet") > 0 && findGunnerLoadTarget(worker) !== null;
+  const shellAvailable = stockTotal("shell") > 0 && findCannonLoadTarget(worker) !== null;
+  let family = null;
+
+  if (bulletAvailable && bulletRatio < 1 && shellAvailable && shellRatio < 1) {
+    const dispatcherBias = 0.12 * state.roleLevels.dispatcher;
+    family = bulletRatio + dispatcherBias < shellRatio ? "bullet" : "shell";
+  } else if (bulletAvailable && bulletRatio < 1) {
+    family = "bullet";
+  } else if (shellAvailable && shellRatio < 1) {
+    family = "shell";
+  }
+  if (!family) return null;
+
+  const order = family === "bullet" ? ["ap", "ice", "bullet"] : ["he", "fire", "shell"];
+  return order.find(type => state.ammoStock[type] > 0) || null;
+}
+
+function updateWorkers(dt) {
+  for (const worker of state.workers) {
+    worker.step += dt * 9;
+    worker.wait -= dt;
+    const roleSpeed = worker.role === "porter"
+      ? 1.28 + (state.roleLevels.porter - 1) * 0.14
+      : 1 + (state.roleLevels.porter - 1) * 0.05;
+    const speed = (64 + state.porterLevel * 7) * roleSpeed;
+
+    if (worker.state === "idle" && worker.wait <= 0) {
+      const cargo = chooseCargo(worker);
+      if (cargo) {
+        const family = ammoMeta[cargo].family;
+        const targetGunner = family === "bullet" ? findGunnerLoadTarget(worker) : null;
+        const targetCannon = family === "shell" ? findCannonLoadTarget(worker) : null;
+        if ((family === "bullet" && targetGunner === null) ||
+            (family === "shell" && targetCannon === null)) {
+          worker.wait = 0.2;
+          continue;
+        }
+        state.ammoStock[cargo]--;
+        worker.carrying = cargo;
+        worker.targetGunner = targetGunner;
+        worker.targetCannon = targetCannon;
+        worker.state = "delivering";
+      } else {
+        worker.wait = 0.2;
+      }
+    } else if (worker.state === "delivering") {
+      const family = ammoMeta[worker.carrying].family;
+      if (family === "bullet" &&
+          (worker.targetGunner === null || worker.targetGunner >= state.gunnerCount ||
+           gunnerAmmoCount(worker.targetGunner) >= state.gunnerMagCapacity)) {
+        worker.targetGunner = findGunnerLoadTarget(worker);
+        if (worker.targetGunner === null) {
+          state.ammoStock[worker.carrying]++;
+          worker.carrying = null;
+          worker.targetGunner = null;
+          worker.state = "returning";
+          continue;
+        }
+      }
+      if (family === "shell" &&
+          (worker.targetCannon === null || worker.targetCannon >= state.cannonCount ||
+           cannonAmmoCount(worker.targetCannon) >= state.cannonMagCapacity)) {
+        worker.targetCannon = findCannonLoadTarget(worker);
+        if (worker.targetCannon === null) {
+          state.ammoStock[worker.carrying]++;
+          worker.carrying = null;
+          worker.targetCannon = null;
+          worker.state = "returning";
+          continue;
+        }
+      }
+      const target = family === "shell"
+        ? CANNON_SLOTS[worker.targetCannon]
+        : GUN_SLOTS[worker.targetGunner];
+      const targetX = target.x - 25;
+      const targetY = target.y + 8 + (worker.index % 2) * 8;
+      const dx = targetX - worker.x;
+      worker.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
+      worker.y += (targetY - worker.y) * Math.min(1, dt * 7);
+      if (Math.abs(dx) < 3) {
+        if (family === "shell") {
+          const magazine = state.cannonMagazines[worker.targetCannon];
+          const load = Math.min(
+            shellLoadAmount(worker),
+            state.cannonMagCapacity - cannonAmmoCount(worker.targetCannon)
+          );
+          if (load > 0) magazine[worker.carrying] += load;
+          else state.ammoStock[worker.carrying]++;
+          const slot = CANNON_SLOTS[worker.targetCannon];
+          addFloater(
+            `装填 ${cannonAmmoCount(worker.targetCannon)}/${state.cannonMagCapacity}`,
+            slot.x,
+            slot.y - 48,
+            "#c47bff"
+          );
+        } else {
+          const magazine = state.gunnerMagazines[worker.targetGunner];
+          const load = Math.min(
+            bulletLoadAmount(worker),
+            state.gunnerMagCapacity - gunnerAmmoCount(worker.targetGunner)
+          );
+          if (load > 0) magazine[worker.carrying] += load;
+          else state.ammoStock[worker.carrying]++;
+          const slot = GUN_SLOTS[worker.targetGunner];
+          addFloater(
+            `装填 ${gunnerAmmoCount(worker.targetGunner)}/${state.gunnerMagCapacity}`,
+            slot.x,
+            slot.y - 48,
+            "#ffc43d"
+          );
+        }
+        beep(family === "shell" ? 360 : 620, 0.055, "triangle", 0.025);
+        worker.carrying = null;
+        worker.targetGunner = null;
+        worker.targetCannon = null;
+        worker.state = "unloading";
+        worker.wait = 0.22;
+      }
+    } else if (worker.state === "unloading") {
+      if (worker.wait <= 0) worker.state = "returning";
+    } else if (worker.state === "returning") {
+      const dx = worker.homeX - worker.x;
+      worker.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
+      worker.y += (worker.homeY - worker.y) * Math.min(1, dt * 7);
+      if (Math.abs(dx) < 3) {
+        worker.x = worker.homeX;
+        worker.y = worker.homeY;
+        worker.state = "idle";
+        worker.wait = rand(0.08, 0.24);
+      }
+    }
+  }
+}
+
+function defeatEnemy(enemy) {
+  const index = state.enemies.indexOf(enemy);
+  if (index < 0) return;
+  state.enemies.splice(index, 1);
+  const reward = Math.round(enemy.reward * (1 + state.killCoinBonus));
+  state.coins += reward;
+  state.earned += reward;
+  state.kills++;
+  burst(enemy.x, enemy.y, enemy.type === "boss" ? "#ff7867" : "#7ee0b3", enemy.type === "boss" ? 36 : 14, 140);
+  addFloater(`+${reward}`, enemy.x, enemy.y - 18, "#ffc43d");
+  beep(enemy.type === "boss" ? 95 : 240, enemy.type === "boss" ? 0.3 : 0.08, "sawtooth", 0.035);
+}
+
+function damageEnemy(enemy, amount, projectile = null) {
+  if (!state.enemies.includes(enemy)) return;
+  const ammoType = projectile?.ammoType || "bullet";
+  const family = ammoMeta[ammoType]?.family || "bullet";
+  let adjusted = amount * (1 + state.damageBonus);
+  if (projectile?.critical && !projectile.criticalShown) {
+    projectile.criticalShown = true;
+    addFloater("暴击", enemy.x, enemy.y - 42, "#ffe36a");
+  }
+
+  if (enemy.armor) {
+    if (ammoType === "ap") adjusted *= 2.15;
+    else if (family === "bullet") adjusted *= 0.48;
+    else adjusted *= 1.18;
+  }
+
+  if (enemy.shield > 0) {
+    const shieldDamage = family === "shell" ? adjusted : adjusted * 0.16;
+    enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+    enemy.hit = 1;
+    if (enemy.shield === 0) {
+      addFloater("护盾击破", enemy.x, enemy.y - 48, "#81e6ff");
+      burst(enemy.x, enemy.y, "#81e6ff", 28, 160);
+    }
+    return;
+  }
+
+  if (ammoType === "ice") enemy.slow = Math.max(enemy.slow, 3.8);
+  if (ammoType === "fire") {
+    enemy.burn = Math.max(enemy.burn, 5);
+    enemy.burnTimer = 0;
+  }
+  if (ammoType === "he") enemy.y = Math.max(PLAY_TOP + 8, enemy.y - 25);
+
+  enemy.hp -= adjusted;
+  enemy.hit = 1;
+  if (enemy.hp <= 0) defeatEnemy(enemy);
+}
+
+function startBeltEvent(type, duration = 7) {
+  state.beltEvent = type;
+  state.eventDuration = duration;
+  const labels = {
+    jam: "传送带故障",
+    overload: "产线超载",
+    supply: "补给爆发",
+    rare: "稀有弹药"
+  };
+  addFloater(labels[type], BELT.x + BELT.w / 2, 120, type === "jam" ? "#ff8874" : "#fff4c5");
+
+  if (type === "supply") {
+    state.ammoStock.bullet += 3;
+    state.ammoStock.shell += 2;
+  } else if (type === "rare") {
+    const unlocked = ["ap", "ice", "fire", "he"].filter(key => state.unlocks[key]);
+    const typeKey = unlocked.length > 0 ? unlocked[Math.floor(Math.random() * unlocked.length)] : "bullet";
+    state.ammoStock[typeKey] += 3;
+  }
+}
+
+function updateEvents(dt) {
+  state.eventTimer -= dt;
+  state.eventDuration -= dt;
+
+  if (state.beltEvent && state.eventDuration <= 0) state.beltEvent = null;
+  if (state.eventTimer <= 0 && !state.beltEvent) {
+    const roll = Math.random();
+    const type = roll < 0.28 ? "jam" : roll < 0.56 ? "overload" : roll < 0.82 ? "supply" : "rare";
+    startBeltEvent(type, type === "jam" ? 9 : 6);
+    state.eventTimer = rand(17, 25);
+  }
+
+  state.mechanicTimer -= dt * state.roleLevels.mechanic;
+  if (state.mechanicTimer <= 0) {
+    if (state.beltEvent === "jam") {
+      state.beltEvent = null;
+      addFloater("维修完成", BELT.x + BELT.w / 2, 140, "#65d18a");
+    } else if (state.lives < state.gateMax) {
+      state.lives++;
+      addFloater("闸门 +1", ROAD.x + 28, GATE_Y - 18, "#65d18a");
+    }
+    state.mechanicTimer = Math.max(7, 19 - state.roleLevels.mechanic * 2);
+  }
+}
+
+function gunCooldown() {
+  const levelReduction = (state.gunnerLevel - 1) * 0.025;
+  const productionReduction = (state.productionLevel - 1) * 0.008;
+  return Math.max(0.48, 0.9 - levelReduction - productionReduction);
+}
+
+function cannonCooldown() {
+  return Math.max(1.2, 2.5 - (state.cannonLevel - 1) * 0.07);
+}
+
+function mortarCooldown() {
+  return 3;
+}
+
+function priorityTarget(mode = "front") {
+  if (state.enemies.length === 0) return null;
+  if (mode === "heavy") {
+    return state.enemies.reduce((best, enemy) =>
+      (enemy.armor ? enemy.hp * 1.5 : enemy.hp) > (best.armor ? best.hp * 1.5 : best.hp) ? enemy : best
+    );
+  }
+  return state.enemies.reduce((closest, enemy) => enemy.y > closest.y ? enemy : closest);
+}
+
+function updateWeapons(dt) {
+  const front = priorityTarget();
+  for (let i = 0; i < state.gunTimers.length; i++) {
+    state.gunTimers[i] = Math.max(0, state.gunTimers[i] - dt);
+  }
+  for (const key of Object.keys(state.weaponTimers)) {
+    state.weaponTimers[key] = Math.max(0, state.weaponTimers[key] - dt);
+  }
+  for (let i = 0; i < state.cannonTimers.length; i++) {
+    state.cannonTimers[i] = Math.max(0, state.cannonTimers[i] - dt);
+  }
+
+  for (let i = 0; i < state.gunnerCount; i++) {
+    const specialSlot = (i === 1 && state.unlocks.machine) || (i === 2 && state.unlocks.sniper);
+    if (specialSlot || !front || state.gunTimers[i] > 0) continue;
+    const ammo = takeAmmo("bullet", i);
+    if (ammo) {
+      spawnProjectile(ammo, front, `gun-${i}`);
+      state.gunTimers[i] = gunCooldown();
+    }
+  }
+
+  for (let i = 0; i < state.cannonCount; i++) {
+    const mortarSlot = state.unlocks.mortar && i === state.cannonCount - 1;
+    if (mortarSlot || !front || state.cannonTimers[i] > 0) continue;
+    const ammo = takeAmmo("shell", i);
+    if (ammo) {
+      spawnProjectile(ammo, front, `cannon-${i}`);
+      state.cannonTimers[i] = cannonCooldown();
+    }
+  }
+
+  if (front && state.gunnerCount >= 2 && state.unlocks.machine && state.weaponTimers.machine <= 0) {
+    const ammo = takeAmmo("bullet", 1);
+    if (ammo) {
+      spawnProjectile(ammo, front, "machine");
+      state.weaponTimers.machine = Math.max(0.09, 0.17 - (state.gunnerLevel - 1) * 0.012);
+    }
+  }
+
+  if (state.gunnerCount >= 3 && state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
+    const heavy = priorityTarget("heavy");
+    const ammo = heavy ? takeAmmo("bullet", 2) : null;
+    if (ammo) {
+      spawnProjectile(ammo, heavy, "sniper");
+      state.weaponTimers.sniper = Math.max(0.9, 1.75 - (state.gunnerLevel - 1) * 0.1);
+    }
+  }
+
+  if (front && state.unlocks.mortar && state.weaponTimers.mortar <= 0) {
+    const mortarIndex = state.cannonCount - 1;
+    const ammo = takeAmmo("shell", mortarIndex);
+    if (ammo) {
+      spawnProjectile(ammo, front, `mortar-${mortarIndex}`);
+      state.weaponTimers.mortar = mortarCooldown();
+    }
+  }
+}
+
+function tryUpgrade(index) {
+  const item = shop[index];
+  if (!item) return;
+  const cost = item.cost();
+  const actionLabel = item.buttonLabel ? item.buttonLabel() : "升级";
+  const shopX = (index + 0.5) * (W / shop.length);
+  if (item.maxed?.()) {
+    addFloater("已满级", shopX, 690, "#fff4c5");
+    return;
+  }
+  if (state.coins >= cost) {
+    state.coins -= cost;
+    item.action();
+    burst(shopX, 722, item.color, 14, 120);
+    addFloater(actionLabel, shopX, 690, "#fff4c5");
+    beep(620 + index * 90, 0.1, "square", 0.045);
+  } else {
+    addFloater("金币不足", shopX, 690, "#ff8874");
+    beep(115, 0.11, "sawtooth", 0.025);
+  }
+}
+
+function update(dt) {
+  state.time += dt;
+  updateEvents(dt);
+  const baseBeltSpeed = state.beltEvent === "jam" ? 0 : state.beltEvent === "overload" ? 180 : 110;
+  const beltSpeed = baseBeltSpeed * (1 + state.beltSpeedBonus);
+  state.beltOffset = (state.beltOffset + dt * beltSpeed) % 264;
+  state.flash = Math.max(0, state.flash - dt * 3);
+
+  if (state.beltEvent !== "jam") state.ammoTimer -= dt * (state.beltEvent === "overload" ? 1.65 : 1);
+  if (state.ammoTimer <= 0 && state.beltEvent !== "jam") {
+    spawnAmmo();
+    state.ammoTimer = Math.max(0.28, 0.78 - state.productionLevel * 0.055) + rand(0, 0.16);
+  }
+
+  if (!state.waveActive) {
+    state.waveTimer -= dt;
+    if (state.waveTimer <= 0 && state.wave < waveBook.length) {
+      state.waveActive = true;
+      state.waveClearTimer = null;
+      state.spawned = 0;
+      state.spawnTimer = 0;
+      announce(`第 ${currentStageNumber()} 关 · 第 ${currentStageWave()} 波`);
+      beep(260, 0.08, "square", 0.04);
+    }
+  } else {
+    const wave = waveBook[state.wave];
+    state.spawnTimer -= dt;
+    if (state.spawned < wave.count && state.spawnTimer <= 0) {
+      const batchSize = Math.min(wave.batchSize || 1, wave.count - state.spawned);
+      for (let i = 0; i < batchSize; i++) spawnEnemy();
+      state.spawnTimer = wave.interval;
+    }
+    const waveCleared = state.spawned >= wave.count && state.enemies.length === 0;
+    if (waveCleared && state.waveClearTimer === null) {
+      state.waveClearTimer = 1;
+    } else if (!waveCleared) {
+      state.waveClearTimer = null;
+    }
+    if (waveCleared && state.waveClearTimer !== null) {
+      state.waveClearTimer -= dt;
+    }
+    if (waveCleared && state.waveClearTimer <= 0) {
+      state.waveActive = false;
+      state.waveClearTimer = null;
+      const clearedWave = wave;
+      state.wave++;
+      if (state.wave >= waveBook.length) {
+        endGame(true);
+        return;
+      }
+      if (clearedWave.stageWave === WAVES_PER_STAGE) {
+        showStageClear(clearedWave.stage);
+        return;
+      }
+      const bonus = 80 + clearedWave.stageWave * 25 + (clearedWave.stage - 1) * 40;
+      state.coins += bonus;
+      state.earned += bonus;
+      addFloater(`波次奖励 +${bonus}`, ROAD.x + ROAD.w / 2, 145, "#fff4c5");
+      const repaired = Math.min(state.waveRepair, state.gateMax - state.lives);
+      if (repaired > 0) {
+        state.lives += repaired;
+        addFloater(`整备修复 +${repaired}`, ROAD.x + 28, GATE_Y - 18, "#65d18a");
+      }
+      showChoices();
+      return;
+    }
+  }
+
+  for (let i = state.ammoDrops.length - 1; i >= 0; i--) {
+    const ammo = state.ammoDrops[i];
+    ammo.y += beltSpeed * dt;
+    ammo.pulse += dt * 5;
+    ammo.x = beltPointForLane(ammo.y, ammo.lane);
+    if (ammo.y >= DEPOT.y - 24) {
+      storeAmmo(ammo);
+      state.ammoDrops.splice(i, 1);
+    }
+  }
+
+  updateWorkers(dt);
+
+  for (const enemy of state.enemies) {
+    enemy.slow = Math.max(0, enemy.slow - dt);
+    const slowFactor = enemy.slow > 0 ? 0.52 : 1;
+    enemy.y += enemy.speed * slowFactor * dt;
+    enemy.phase += dt * 5;
+    const laneSway = Math.sin(enemy.phase * 0.45 + enemy.lane * 8) * 1.6 * roadDepthScale(enemy.y);
+    enemy.x = roadPointForLane(enemy.y, enemy.lane) + laneSway;
+    enemy.hit = Math.max(0, enemy.hit - dt * 5);
+
+    if (enemy.burn > 0) {
+      enemy.burn -= dt;
+      enemy.burnTimer -= dt;
+      if (enemy.burnTimer <= 0) {
+        enemy.burnTimer = 0.5;
+        damageEnemy(enemy, 8 + state.cannonLevel * 2, { ammoType: "fire" });
+        burst(enemy.x, enemy.y, "#ff7048", 3, 35);
+      }
+    }
+
+    if (enemy.type === "saboteur" && !enemy.sabotageDone && enemy.y > 340) {
+      enemy.sabotageDone = true;
+      startBeltEvent("jam", 8);
+      addFloater("产线被破坏", BELT.x + BELT.w / 2, 210, "#ff8874");
+    }
+
+    if (enemy.type === "boss") {
+      enemy.bossTimer -= dt;
+      if (enemy.bossTimer <= 0) {
+        enemy.bossPhase++;
+        if (enemy.bossPhase % 2 === 1) {
+          spawnEnemy("runner", false);
+          spawnEnemy("saboteur", false);
+          addFloater("召集援军", enemy.x, enemy.y - 52, "#ff8874");
+        } else {
+          startBeltEvent("jam", 9);
+          addFloater("冲击产线", BELT.x + BELT.w / 2, 185, "#ff8874");
+        }
+        enemy.bossTimer = enemy.shield > 0 ? 5.2 : 3.9;
+      }
+    }
+  }
+
+  for (let i = state.enemies.length - 1; i >= 0; i--) {
+    const enemy = state.enemies[i];
+    if (enemy.y >= GATE_Y) {
+      state.enemies.splice(i, 1);
+      state.lives--;
+      state.flash = 0.55;
+      burst(enemy.x, GATE_Y, "#ee5a48", 20, 145);
+      beep(92, 0.22, "sawtooth", 0.06);
+      if (state.lives <= 0) {
+        endGame(false);
+        return;
+      }
+    }
+  }
+
+  updateWeapons(dt);
+
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const projectile = state.projectiles[i];
+    if (!state.enemies.includes(projectile.target)) {
+      const nextTarget = priorityTarget(projectile.weapon === "sniper" ? "heavy" : "front");
+      if (nextTarget) {
+        projectile.retargetStartX = projectile.aimX ?? projectile.target?.x ?? projectile.x;
+        projectile.retargetStartY = projectile.aimY ?? projectile.target?.y ?? projectile.y;
+        projectile.retargetProgress = 0;
+      }
+      projectile.target = nextTarget;
+    }
+    if (!projectile.target) {
+      state.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (projectile.retargetProgress < 1) {
+      projectile.retargetProgress = Math.min(
+        1,
+        projectile.retargetProgress + dt / projectile.retargetDuration
+      );
+      const amount = projectile.retargetProgress;
+      const eased = amount * amount * (3 - 2 * amount);
+      projectile.aimX = lerp(projectile.retargetStartX, projectile.target.x, eased);
+      projectile.aimY = lerp(projectile.retargetStartY, projectile.target.y, eased);
+    } else {
+      const follow = Math.min(1, dt * 12);
+      projectile.aimX += (projectile.target.x - projectile.aimX) * follow;
+      projectile.aimY += (projectile.target.y - projectile.aimY) * follow;
+    }
+
+    const speed = projectile.kind === "shell" ? 350 : projectile.weapon === "sniper" ? 720 : 560;
+    const aimDx = projectile.aimX - projectile.x;
+    const aimDy = projectile.aimY - projectile.y;
+    const aimDistance = Math.hypot(aimDx, aimDy) || 1;
+    const turnRate = projectile.kind === "shell" ? 5.5 : projectile.weapon === "sniper" ? 10 : 7;
+    const steer = Math.min(1, dt * turnRate);
+    projectile.vx += (aimDx / aimDistance * speed - projectile.vx) * steer;
+    projectile.vy += (aimDy / aimDistance * speed - projectile.vy) * steer;
+    projectile.x += projectile.vx * dt;
+    projectile.y += projectile.vy * dt;
+    projectile.travelled += speed * dt;
+    projectile.progress = clamp(projectile.travelled / projectile.initialDistance, 0, 1);
+    const targetHeight = projectile.kind === "shell"
+      ? 7
+      : lerp(10, 18, roadProgress(projectile.y));
+    const baseHeight = lerp(projectile.muzzleHeight, targetHeight, projectile.progress);
+    projectile.height = baseHeight + Math.sin(projectile.progress * Math.PI) * projectile.arcHeight;
+
+    const targetScale = projectile.target.scale * roadDepthScale(projectile.target.y);
+    const hitRadius = 18 * targetScale + projectile.r;
+    const targetDistance = Math.hypot(
+      projectile.target.x - projectile.x,
+      projectile.target.y - projectile.y
+    );
+    if (targetDistance <= hitRadius) {
+      if (projectile.kind === "shell") {
+        const baseBlastRadius = projectile.ammoType === "he" ? 76 + state.cannonLevel * 3
+          : projectile.weapon.startsWith("mortar-") ? 60
+          : 48 + state.cannonLevel * 3;
+        const blastRadius = baseBlastRadius * (1 + state.blastRadiusBonus);
+        const victims = state.enemies.filter(enemy =>
+          Math.hypot(enemy.x - projectile.x, enemy.y - projectile.y) <= blastRadius
+        );
+        for (const enemy of victims) damageEnemy(enemy, projectile.damage, projectile);
+        burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 22, 155);
+      } else {
+        damageEnemy(projectile.target, projectile.damage, projectile);
+        burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 4, 65);
+      }
+      state.projectiles.splice(i, 1);
+    } else if (projectile.y < PLAY_TOP - 40 || projectile.x < 0 || projectile.x > W) {
+      state.projectiles.splice(i, 1);
+    }
+  }
+
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+    p.life -= dt;
+    if (p.life <= 0) state.particles.splice(i, 1);
+  }
+
+  for (let i = state.floaters.length - 1; i >= 0; i--) {
+    const f = state.floaters[i];
+    f.y -= dt * 32;
+    f.life -= dt;
+    if (f.life <= 0) state.floaters.splice(i, 1);
+  }
+}

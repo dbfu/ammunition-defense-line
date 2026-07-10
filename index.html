@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#17231c">
+  <title>弹药防线</title>
+  <link rel="stylesheet" href="styles.css?v=20260710-2301">
+</head>
+<body>
+  <main class="app-shell" aria-label="弹药防线 H5 游戏">
+    <section class="game-frame">
+      <canvas id="game" width="860" height="1640" aria-label="游戏画面"></canvas>
+
+      <div class="utility">
+        <button id="helpButton" class="icon-button" type="button" title="操作说明" aria-label="打开操作说明">?</button>
+        <button id="soundButton" class="icon-button" type="button" title="声音" aria-label="切换声音">♪</button>
+        <button id="pauseButton" class="icon-button" type="button" title="暂停" aria-label="暂停游戏" hidden>Ⅱ</button>
+      </div>
+
+      <div id="startOverlay" class="overlay">
+        <div class="panel">
+          <p class="eyebrow">矿区 · 17 号补给线</p>
+          <h1>弹药<br>防线</h1>
+          <p class="tagline">生产子弹与炮弹，调度搬运工<br>为枪械和炮台持续装填</p>
+          <button id="startButton" class="primary-button" type="button">开始游戏</button>
+          <button id="startHelpButton" class="secondary-button" type="button">操作说明</button>
+        </div>
+      </div>
+
+      <div id="pauseOverlay" class="overlay" hidden>
+        <div class="panel">
+          <p class="eyebrow">矿区暂时静止</p>
+          <h1 style="font-size:42px">暂停</h1>
+          <button id="resumeButton" class="primary-button" type="button" style="margin-top:22px">继续</button>
+          <button id="restartButtonPause" class="secondary-button" type="button">重新开始</button>
+        </div>
+      </div>
+
+      <div id="resultOverlay" class="overlay" hidden>
+        <div class="panel">
+          <p id="resultEyebrow" class="eyebrow">撤离完成</p>
+          <h1 id="resultTitle" style="font-size:42px">守住了</h1>
+          <div class="result-stat">
+            <span>金币 <strong id="resultCoins">0</strong></span>
+            <span>击退 <strong id="resultKills">0</strong></span>
+            <span>评级 <strong id="resultRank">A</strong></span>
+          </div>
+          <button id="continueStageButton" class="primary-button" type="button" hidden>继续本关</button>
+          <button id="restartButton" class="primary-button" type="button">再来一局</button>
+        </div>
+      </div>
+
+      <div id="stageOverlay" class="overlay" hidden>
+        <div class="panel">
+          <p id="stageEyebrow" class="eyebrow">第 1 关完成</p>
+          <h1 style="font-size:38px">阵地转移</h1>
+          <p id="stageSummary" class="tagline">下一关敌人将更强<br>阵地与资源已全部重置</p>
+          <button id="nextStageButton" class="primary-button" type="button">进入下一关</button>
+        </div>
+      </div>
+
+      <div id="choiceOverlay" class="overlay choice-overlay" hidden>
+        <div class="panel choice-panel">
+          <p class="eyebrow">波次强化 · 三选一</p>
+          <h1 style="font-size:34px">补给改造</h1>
+          <div id="choiceList" class="choice-list"></div>
+          <button id="refreshChoicesButton" class="secondary-button refresh-button" type="button">刷新补给</button>
+        </div>
+      </div>
+
+      <div id="helpOverlay" class="overlay choice-overlay" hidden>
+        <div class="panel help-panel">
+          <p class="eyebrow">操作说明</p>
+          <h1 style="font-size:34px">补给手册</h1>
+          <div class="help-list">
+            <div><strong>产线</strong><span>点击“均衡”切换子弹或炮弹优先；故障时点击维修。</span></div>
+            <div><strong>工人</strong><span>每名枪手最多五发、每座炮台最多两发；满弹后会自动改送其他单位。</span></div>
+            <div><strong>升级</strong><span>枪手和炮台先添加到三个，满员后购买才会强化全体。</span></div>
+            <div><strong>关卡</strong><span>共 10 关，每关 10 波；关底迎战 Boss，过关后阵地与资源全部重置。</span></div>
+          </div>
+          <button id="closeHelpButton" class="primary-button" type="button">返回游戏</button>
+        </div>
+      </div>
+
+      <p class="sr-only" aria-live="polite" id="announcer"></p>
+    </section>
+  </main>
+
+  <script src="js/core.js?v=20260710-2301"></script>
+  <script src="js/systems.js?v=20260710-2301"></script>
+  <script src="js/background.js?v=20260710-2301"></script>
+  <script src="js/render.js?v=20260710-2301"></script>
+  <script src="game.js?v=20260710-2301"></script>
+</body>
+</html>

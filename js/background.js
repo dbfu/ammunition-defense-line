@@ -1,0 +1,478 @@
+"use strict";
+
+const backgroundSpecks = Array.from({ length: 90 }, (_, index) => {
+  const xNoise = Math.sin(index * 91.73) * 43758.5453;
+  const yNoise = Math.sin(index * 47.21 + 3.7) * 24634.6345;
+  const sizeNoise = Math.sin(index * 18.17 + 8.3) * 19341.173;
+  return {
+    x: (xNoise - Math.floor(xNoise)) * W,
+    y: 112 + (yNoise - Math.floor(yNoise)) * (SHOP_TOP - 112),
+    size: 0.6 + (sizeNoise - Math.floor(sizeNoise)) * 1.8
+  };
+});
+
+const roadsidePlants = Array.from({ length: 26 }, (_, index) => {
+  const y = 132 + index * 12.7 + (index % 3) * 7;
+  const bounds = roadBoundsAt(y);
+  const onRight = index % 3 !== 0;
+  return {
+    x: onRight ? bounds.right + 9 + (index % 4) * 7 : bounds.left - 7 - (index % 2) * 5,
+    y,
+    size: 2.5 + (index % 4) * 0.9,
+    onRight
+  };
+});
+
+const roadCracks = [
+  { lane: 0.26, y: 174, size: 9, flip: 1 },
+  { lane: 0.72, y: 218, size: 12, flip: -1 },
+  { lane: 0.43, y: 270, size: 15, flip: 1 },
+  { lane: 0.82, y: 326, size: 18, flip: 1 },
+  { lane: 0.18, y: 368, size: 16, flip: -1 },
+  { lane: 0.58, y: 414, size: 20, flip: -1 }
+];
+
+function backgroundPolygon(points, fill, stroke = null, lineWidth = 1) {
+  ctx.beginPath();
+  points.forEach((point, index) => {
+    if (index === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+function drawDistantRuin(x, baseY, width, height, color, roofLoss = 0) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, baseY - height, width, height);
+  ctx.fillStyle = "#17261e";
+  for (let row = 0; row < Math.floor(height / 12); row++) {
+    for (let col = 0; col < Math.floor(width / 10); col++) {
+      if ((row + col + roofLoss) % 3 === 0) continue;
+      ctx.fillRect(x + 4 + col * 10, baseY - height + 5 + row * 12, 3, 5);
+    }
+  }
+  ctx.fillStyle = "#23382b";
+  ctx.fillRect(x + width * 0.18, baseY - height - 8 - roofLoss, 3, 10 + roofLoss);
+}
+
+function drawSkyAndRuins() {
+  const sky = ctx.createLinearGradient(0, 0, 0, 150);
+  sky.addColorStop(0, "#13231c");
+  sky.addColorStop(0.58, "#314737");
+  sky.addColorStop(1, "#68705a");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, 152);
+
+  backgroundPolygon([
+    { x: 0, y: 108 },
+    { x: 42, y: 74 },
+    { x: 82, y: 101 },
+    { x: 128, y: 67 },
+    { x: 177, y: 105 },
+    { x: 231, y: 72 },
+    { x: 284, y: 102 },
+    { x: 333, y: 64 },
+    { x: 386, y: 96 },
+    { x: 430, y: 73 },
+    { x: 430, y: 145 },
+    { x: 0, y: 145 }
+  ], "#263a2d");
+
+  drawDistantRuin(10, 128, 32, 60, "#2f4334", 6);
+  drawDistantRuin(52, 128, 25, 42, "#354a39", 2);
+  drawDistantRuin(116, 126, 34, 67, "#2a3d30", 11);
+  drawDistantRuin(344, 130, 31, 74, "#2a3d30", 5);
+  drawDistantRuin(384, 130, 39, 52, "#324737", 9);
+
+  ctx.strokeStyle = "rgba(151,161,126,0.28)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 126);
+  ctx.lineTo(W, 126);
+  ctx.stroke();
+}
+
+function drawTerrain() {
+  const ground = ctx.createLinearGradient(0, 104, 0, SHOP_TOP);
+  ground.addColorStop(0, "#6f755c");
+  ground.addColorStop(0.55, "#59634f");
+  ground.addColorStop(1, "#434e40");
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, 104, W, SHOP_TOP - 104);
+
+  for (const speck of backgroundSpecks) {
+    ctx.fillStyle = speck.x % 3 < 1
+      ? "rgba(31,47,36,0.18)"
+      : "rgba(183,166,111,0.12)";
+    ctx.fillRect(speck.x, speck.y, speck.size * 1.8, speck.size);
+  }
+}
+
+function drawRoadCrack(crack) {
+  const x = roadPointForLane(crack.y, crack.lane);
+  const scale = roadDepthScale(crack.y);
+  const size = crack.size * scale;
+  ctx.strokeStyle = "rgba(42,47,39,0.55)";
+  ctx.lineWidth = Math.max(0.7, scale * 1.4);
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.5, crack.y - size * 0.35);
+  ctx.lineTo(x, crack.y);
+  ctx.lineTo(x + size * 0.45 * crack.flip, crack.y + size * 0.55);
+  ctx.moveTo(x, crack.y);
+  ctx.lineTo(x - size * 0.35 * crack.flip, crack.y + size * 0.2);
+  ctx.stroke();
+}
+
+function drawPerspectiveRoad() {
+  const stops = [112, 150, 194, 246, 306, 374, GATE_Y];
+  const slabColors = ["#797a68", "#737563", "#7d7c69", "#6f725f", "#777765", "#6b6d5d"];
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    const top = roadBoundsAt(stops[i]);
+    const bottom = roadBoundsAt(stops[i + 1]);
+    backgroundPolygon([
+      { x: top.left, y: stops[i] },
+      { x: top.right, y: stops[i] },
+      { x: bottom.right, y: stops[i + 1] },
+      { x: bottom.left, y: stops[i + 1] }
+    ], slabColors[i], "rgba(51,57,47,0.34)", 1);
+  }
+
+  const horizon = roadBoundsAt(112);
+  const gate = roadBoundsAt(GATE_Y);
+  ctx.strokeStyle = "#485342";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(horizon.left, 112);
+  ctx.lineTo(gate.left, GATE_Y);
+  ctx.moveTo(horizon.right, 112);
+  ctx.lineTo(gate.right, GATE_Y);
+  ctx.stroke();
+
+  const dashRows = [
+    [146, 164],
+    [192, 216],
+    [252, 283],
+    [323, 363],
+    [400, 444]
+  ];
+  for (const lane of [0.38, 0.7]) {
+    for (const [topY, bottomY] of dashRows) {
+      const topX = roadPointForLane(topY, lane);
+      const bottomX = roadPointForLane(bottomY, lane);
+      const widthTop = 1.5 + roadProgress(topY) * 2;
+      const widthBottom = 1.5 + roadProgress(bottomY) * 2.5;
+      backgroundPolygon([
+        { x: topX - widthTop, y: topY },
+        { x: topX + widthTop, y: topY },
+        { x: bottomX + widthBottom, y: bottomY },
+        { x: bottomX - widthBottom, y: bottomY }
+      ], "rgba(218,210,164,0.52)");
+    }
+  }
+
+  roadCracks.forEach(drawRoadCrack);
+}
+
+function drawRoadsideDetails() {
+  for (const plant of roadsidePlants) {
+    if (!plant.onRight && plant.x < BELT.x + BELT.w + 2) continue;
+    ctx.fillStyle = plant.onRight ? "#455d39" : "#3e5636";
+    ctx.beginPath();
+    ctx.arc(plant.x, plant.y, plant.size, 0, Math.PI * 2);
+    ctx.arc(plant.x + plant.size * 0.8, plant.y + 1, plant.size * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#73804b";
+    ctx.fillRect(plant.x - 1, plant.y - plant.size, 2, plant.size * 1.5);
+  }
+
+  for (let y = 150; y < GATE_Y; y += 52) {
+    const bounds = roadBoundsAt(y);
+    const scale = roadDepthScale(y);
+    ctx.fillStyle = "#555d4f";
+    ctx.fillRect(bounds.right + 5, y, 12 * scale, 7 * scale);
+    ctx.fillStyle = "#c69d39";
+    ctx.fillRect(bounds.right + 7, y + 1, 4 * scale, 2 * scale);
+  }
+}
+
+function conveyorOuterBoundsAt(y) {
+  const progress = beltProgress(y);
+  return {
+    left: lerp(26, 10, progress),
+    right: lerp(151, 160, progress)
+  };
+}
+
+function drawConveyorRoller(x, y, radius, rotation) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  ctx.fillStyle = "#39443e";
+  ctx.strokeStyle = "#16231d";
+  ctx.lineWidth = Math.max(1, radius * 0.24);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "#8f927f";
+  ctx.lineWidth = Math.max(0.8, radius * 0.16);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(radius * 0.7, 0);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#d19a32";
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawConveyor() {
+  const topY = PLAY_TOP;
+  const bottomY = DEPOT.y - 20;
+  const topOuter = conveyorOuterBoundsAt(topY);
+  const bottomOuter = conveyorOuterBoundsAt(bottomY);
+  const topBelt = beltBoundsAt(topY);
+  const bottomBelt = beltBoundsAt(bottomY);
+
+  backgroundPolygon([
+    { x: topOuter.left, y: topY },
+    { x: topOuter.right, y: topY },
+    { x: bottomOuter.right, y: bottomY },
+    { x: bottomOuter.left, y: bottomY }
+  ], "#414b43", "#1c2a23", 3);
+
+  backgroundPolygon([
+    { x: topBelt.left, y: topY },
+    { x: topBelt.right, y: topY },
+    { x: bottomBelt.right, y: bottomY },
+    { x: bottomBelt.left, y: bottomY }
+  ], "#252e2a", "#111b16", 2);
+
+  const slatOffset = state.beltOffset % 24;
+  for (let y = PLAY_TOP - 24 + slatOffset; y < bottomY; y += 24) {
+    const belt = beltBoundsAt(y);
+    const depth = beltDepthScale(y);
+    ctx.strokeStyle = "#626b64";
+    ctx.lineWidth = Math.max(1.5, depth * 3);
+    ctx.beginPath();
+    ctx.moveTo(belt.left + 2, y);
+    ctx.lineTo(belt.right - 2, y);
+    ctx.stroke();
+  }
+
+  for (const side of ["left", "right"]) {
+    ctx.strokeStyle = "#92947f";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(topBelt[side], topY);
+    ctx.lineTo(bottomBelt[side], bottomY);
+    ctx.stroke();
+    ctx.strokeStyle = "#1c2922";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  const markerOffset = state.beltOffset % 66;
+  for (let y = PLAY_TOP - 66 + markerOffset; y < bottomY; y += 66) {
+    const belt = beltBoundsAt(y);
+    const depth = beltDepthScale(y);
+    const center = (belt.left + belt.right) / 2;
+    const halfWidth = 7 * depth;
+    ctx.strokeStyle = state.beltEvent === "jam"
+      ? "rgba(213,90,72,0.55)"
+      : state.beltEvent === "overload"
+        ? "rgba(255,211,77,0.92)"
+        : "rgba(209,154,50,0.58)";
+    ctx.lineWidth = Math.max(1.2, depth * 2);
+    ctx.beginPath();
+    ctx.moveTo(center - halfWidth, y - 3 * depth);
+    ctx.lineTo(center, y + 4 * depth);
+    ctx.lineTo(center + halfWidth, y - 3 * depth);
+    ctx.stroke();
+  }
+
+  for (const y of [174, 286, 398, 510]) {
+    const outer = conveyorOuterBoundsAt(y);
+    const belt = beltBoundsAt(y);
+    const depth = beltDepthScale(y);
+    const radius = 5.5 * depth;
+    const rotation = state.beltOffset * 0.075 / Math.max(0.55, depth);
+    drawConveyorRoller((outer.left + belt.left) / 2, y, radius, rotation);
+    drawConveyorRoller((outer.right + belt.right) / 2, y, radius, rotation);
+  }
+
+  for (let y = 112; y < bottomY; y += 66) {
+    const outer = conveyorOuterBoundsAt(y);
+    const belt = beltBoundsAt(y);
+    const depth = beltDepthScale(y);
+    ctx.fillStyle = "#d59b2d";
+    ctx.save();
+    ctx.translate(outer.left + (belt.left - outer.left) * 0.45, y);
+    ctx.rotate(-0.55);
+    ctx.fillRect(-5 * depth, -2 * depth, 10 * depth, 4 * depth);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(belt.right + (outer.right - belt.right) * 0.55, y);
+    ctx.rotate(-0.55);
+    ctx.fillRect(-5 * depth, -2 * depth, 10 * depth, 4 * depth);
+    ctx.restore();
+  }
+}
+
+function drawDefenseDeck() {
+  ctx.fillStyle = "#65695f";
+  ctx.fillRect(160, GATE_Y + 12, W - 160, SHOP_TOP - GATE_Y - 12);
+
+  ctx.strokeStyle = "rgba(47,53,47,0.48)";
+  ctx.lineWidth = 1;
+  for (let x = 177; x < W; x += 54) {
+    ctx.beginPath();
+    ctx.moveTo(x, GATE_Y + 12);
+    ctx.lineTo(x, SHOP_TOP);
+    ctx.stroke();
+  }
+  for (let y = GATE_Y + 48; y < SHOP_TOP; y += 55) {
+    ctx.beginPath();
+    ctx.moveTo(160, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = "rgba(210,190,121,0.28)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(166, 487);
+  ctx.lineTo(184, 477);
+  ctx.lineTo(198, 489);
+  ctx.moveTo(405, 644);
+  ctx.lineTo(388, 632);
+  ctx.lineTo(376, 640);
+  ctx.stroke();
+}
+
+function drawGate() {
+  ctx.fillStyle = "#26332e";
+  ctx.fillRect(158, GATE_Y - 7, W - 158, 18);
+  ctx.fillStyle = "#101a16";
+  ctx.fillRect(158, GATE_Y + 7, W - 158, 6);
+
+  for (let x = 166; x < W; x += 30) {
+    ctx.save();
+    ctx.translate(x, GATE_Y + 1);
+    ctx.rotate(-0.58);
+    ctx.fillStyle = (x / 30) % 2 < 1 ? "#d0942f" : "#38433c";
+    ctx.fillRect(-8, -4, 17, 8);
+    ctx.restore();
+  }
+
+  for (const x of [165, 292, 412]) {
+    fillRound(x - 10, GATE_Y - 15, 20, 29, 3, "#43524a");
+    strokeRound(x - 10, GATE_Y - 15, 20, 29, 3, "#17231c", 2);
+    ctx.fillStyle = "#d49b32";
+    ctx.fillRect(x - 3, GATE_Y - 9, 6, 6);
+  }
+}
+
+function drawDefensePad(position, large = false) {
+  const rx = large ? 33 : 29;
+  const ry = large ? 25 : 21;
+  ctx.save();
+  ctx.translate(position.x, position.y);
+  ctx.fillStyle = "rgba(23,31,27,0.34)";
+  ctx.beginPath();
+  ctx.ellipse(3, 5, rx + 3, ry + 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = large ? "#555b54" : "#60665c";
+  ctx.strokeStyle = "#343d37";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = Math.PI / 8 + i * Math.PI / 4;
+    const x = Math.cos(angle) * rx;
+    const y = Math.sin(angle) * ry;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(202,183,111,0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx - 8, ry - 6, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#d09b32";
+  for (const x of [-rx + 7, rx - 7]) ctx.fillRect(x - 2, -2, 4, 4);
+  ctx.restore();
+}
+
+function drawDepotBuilding() {
+  backgroundPolygon([
+    { x: 5, y: 578 },
+    { x: 29, y: 546 },
+    { x: 136, y: 546 },
+    { x: 159, y: 578 },
+    { x: 159, y: SHOP_TOP },
+    { x: 5, y: SHOP_TOP }
+  ], "#29443f", "#14241e", 3);
+
+  ctx.fillStyle = "#47746d";
+  ctx.fillRect(16, 562, 132, 19);
+  ctx.strokeStyle = "#172a24";
+  ctx.lineWidth = 2;
+  for (let x = 22; x < 146; x += 14) {
+    ctx.beginPath();
+    ctx.moveTo(x, 563);
+    ctx.lineTo(x - 8, 580);
+    ctx.stroke();
+  }
+
+  fillRound(21, 585, 126, 87, 4, "#17251f");
+  ctx.fillStyle = "#735d35";
+  ctx.fillRect(30, 626, 38, 25);
+  ctx.fillStyle = "#956d35";
+  ctx.fillRect(72, 637, 42, 14);
+  for (const x of [34, 48, 92, 105, 122]) {
+    ctx.fillStyle = x < 70 ? "#d7a63a" : "#8d5d38";
+    ctx.beginPath();
+    ctx.moveTo(x, 622);
+    ctx.lineTo(x + 4, 609);
+    ctx.lineTo(x + 8, 622);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = "#d09b32";
+  ctx.fillRect(8, 660, 148, 6);
+}
+
+function drawWorldBackground() {
+  drawSkyAndRuins();
+  drawTerrain();
+  drawPerspectiveRoad();
+  drawRoadsideDetails();
+  drawConveyor();
+  drawDefenseDeck();
+  drawGate();
+  for (const slot of GUN_SLOTS) drawDefensePad(slot, false);
+  for (const slot of CANNON_SLOTS) drawDefensePad(slot, true);
+  drawDepotBuilding();
+
+  const shade = ctx.createLinearGradient(0, 0, W, 0);
+  shade.addColorStop(0, "rgba(9,17,13,0.16)");
+  shade.addColorStop(0.48, "rgba(9,17,13,0)");
+  shade.addColorStop(1, "rgba(9,17,13,0.13)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, W, SHOP_TOP);
+}
