@@ -15,7 +15,7 @@ function drawHeader() {
   strokeRound(181, 20, 78, 36, 18, "#17231c", 2);
   text(String(state.coins), 220, 38, 17, "#17231c");
 
-  text("老家", 315, 61, 8, "#9ac4a2");
+  text("基地", 315, 61, 8, "#9ac4a2");
   for (let i = 0; i < HOME_MAX_HP; i++) {
     drawHeart(340 + i * 11, 61, 4.4, i < state.lives ? "#ee5a48" : "#4d5b52");
   }
@@ -344,7 +344,7 @@ function drawEnemy(enemy) {
     ctx.fill();
   }
 
-  if (enemy.movement === "attacking") {
+  if (enemy.movement === "attacking" || enemy.movement === "attackingHome") {
     ctx.save();
     ctx.translate(14, 0);
     ctx.rotate(-0.8 + Math.sin(enemy.phase * 1.6) * 0.38);

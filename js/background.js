@@ -453,7 +453,7 @@ function drawHome() {
     );
   }
   fillRound(x - 25, baseY - 48, 50, 15, 4, "rgba(23,35,28,0.88)");
-  text("老家", x, baseY - 40.5, 9, "#fff4c5");
+  text("基地", x, baseY - 40.5, 9, "#fff4c5");
 }
 
 function drawDefensePad(position, large = false) {

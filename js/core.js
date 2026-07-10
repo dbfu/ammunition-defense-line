@@ -46,6 +46,7 @@ const GUNNER_MAG_CAPACITY = 5;
 const CANNON_MAG_CAPACITY = 2;
 const DEFENSE_MAX_HP = 3;
 const HOME_MAX_HP = 5;
+const HOME_ATTACK_Y = 625;
 const MAX_PRODUCTION_LEVEL = 20;
 const MAX_GUNNER_LEVEL = 20;
 const MAX_CANNON_LEVEL = 20;
@@ -110,6 +111,7 @@ const state = {
   killCoinBonus: 0,
   waveRepair: 0,
   gateMax: HOME_MAX_HP,
+  homeHitCooldown: 0,
   mechanicTimer: 12,
   eventTimer: 14,
   beltEvent: null,
@@ -656,7 +658,7 @@ function choicePool() {
       id: "emergencyRepair",
       mark: "援",
       title: "紧急支援",
-      desc: "老家恢复 2 点生命；满生命时改为获得 100 金币",
+      desc: "基地恢复 2 点生命；满生命时改为获得 100 金币",
       eligible: () => true,
       apply: () => {
         if (state.lives < state.gateMax) {
@@ -800,6 +802,7 @@ function resetStageState(mode = "playing") {
     killCoinBonus: 0,
     waveRepair: 0,
     gateMax: HOME_MAX_HP,
+    homeHitCooldown: 0,
     mechanicTimer: 12,
     eventTimer: 14,
     beltEvent: null,

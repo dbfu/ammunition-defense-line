@@ -116,7 +116,8 @@ function spawnEnemy(forcedType = null, countSpawn = true) {
     attackTimer: rand(0.35, 0.65),
     attackFlash: 0,
     attackTarget: null,
-    defenseBias: Math.random() < 0.5 ? "gunner" : "cannon"
+    defenseBias: Math.random() < 0.5 ? "gunner" : "cannon",
+    homeOffset: rand(-34, 34)
   });
   if (countSpawn) state.spawned++;
 }
@@ -669,17 +670,34 @@ function enemyAttackInterval(enemy) {
 function performEnemyAttack(enemy) {
   const target = chooseEnemyDefenseTarget(enemy);
   enemy.attackTarget = target;
-  enemy.attackFlash = 0.24;
-  if (target) {
-    damageDefense(target, enemy);
-  } else {
-    state.lives = Math.max(0, state.lives - 1);
-    state.flash = 0.65;
-    burst(ROAD.x + ROAD.w / 2, 642, "#ee5a48", 24, 150);
-    addFloater(`老家 -1`, ROAD.x + ROAD.w / 2, 610, "#ff8874");
-    if (state.lives <= 0) endGame(false);
+  if (!target) {
+    enemy.movement = "breaching";
+    enemy.attackTimer = rand(0.25, 0.45);
+    return;
   }
-  beep(target ? 105 : 78, target ? 0.13 : 0.24, "sawtooth", target ? 0.045 : 0.065);
+  enemy.attackFlash = 0.24;
+  damageDefense(target, enemy);
+  beep(105, 0.13, "sawtooth", 0.045);
+}
+
+function performHomeAttack(enemy) {
+  if (activeDefenseTargets().length > 0) {
+    enemy.movement = "attacking";
+    enemy.attackTimer = 0.2;
+    return;
+  }
+  if (state.homeHitCooldown > 0) {
+    enemy.attackTimer = 0.14;
+    return;
+  }
+  enemy.attackFlash = 0.24;
+  state.homeHitCooldown = 0.85;
+  state.lives = Math.max(0, state.lives - 1);
+  state.flash = 0.65;
+  burst(ROAD.x + ROAD.w / 2, 642, "#ee5a48", 24, 150);
+  addFloater("基地 -1", ROAD.x + ROAD.w / 2, 610, "#ff8874");
+  beep(78, 0.24, "sawtooth", 0.065);
+  if (state.lives <= 0) endGame(false);
 }
 
 function startBeltEvent(type, duration = 7) {
@@ -837,6 +855,7 @@ function tryUpgrade(index) {
 
 function update(dt) {
   state.time += dt;
+  state.homeHitCooldown = Math.max(0, state.homeHitCooldown - dt);
   updateEvents(dt);
   const baseBeltSpeed = state.beltEvent === "jam" ? 0 : state.beltEvent === "overload" ? 180 : 110;
   const beltSpeed = baseBeltSpeed * (1 + state.beltSpeedBonus);
@@ -928,12 +947,39 @@ function update(dt) {
         enemy.movement = "attacking";
         enemy.attackTimer = rand(0.35, 0.62);
       }
-    } else {
+    } else if (enemy.movement === "attacking") {
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0) {
         performEnemyAttack(enemy);
         if (state.mode !== "playing") return;
-        enemy.attackTimer = enemyAttackInterval(enemy);
+        if (enemy.movement === "attacking") {
+          enemy.attackTimer = enemyAttackInterval(enemy);
+        }
+      }
+    } else if (enemy.movement === "breaching") {
+      const targetX = ROAD.x + ROAD.w / 2 + enemy.homeOffset;
+      const targetY = HOME_ATTACK_Y + Math.abs(enemy.homeOffset) * 0.1;
+      const breachSpeed = Math.max(42, enemy.speed * 1.15);
+      const dx = targetX - enemy.x;
+      const dy = targetY - enemy.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const step = Math.min(distance, breachSpeed * dt);
+      enemy.x += dx / distance * step;
+      enemy.y += dy / distance * step;
+      if (distance < 3) {
+        enemy.x = targetX;
+        enemy.y = targetY;
+        enemy.movement = "attackingHome";
+        enemy.attackTimer = rand(0.35, 0.65);
+      }
+    } else if (enemy.movement === "attackingHome") {
+      enemy.attackTimer -= dt;
+      if (enemy.attackTimer <= 0) {
+        performHomeAttack(enemy);
+        if (state.mode !== "playing") return;
+        if (enemy.movement === "attackingHome") {
+          enemy.attackTimer = enemyAttackInterval(enemy);
+        }
       }
     }
 
