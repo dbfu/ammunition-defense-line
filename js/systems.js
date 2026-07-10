@@ -157,17 +157,13 @@ function spawnProjectile(ammoType, target, weapon = "gun") {
     kind: family,
     ammoType,
     weapon,
-    target,
-    aimX: target.x,
-    aimY: target.y,
-    retargetStartX: target.x,
-    retargetStartY: target.y,
-    retargetProgress: 1,
-    retargetDuration: family === "shell" ? 0.32 : 0.22,
+    targetX: target.x,
+    targetY: target.y,
     x: origin.x,
     y: startY,
     vx: dx / length * speed,
     vy: dy / length * speed,
+    speed,
     damage,
     critical,
     criticalShown: false,
@@ -997,6 +993,90 @@ function updateWeapons(dt) {
   }
 }
 
+function segmentEnemyHit(projectile, fromX, fromY, toX, toY) {
+  const segmentX = toX - fromX;
+  const segmentY = toY - fromY;
+  const segmentLengthSquared = segmentX * segmentX + segmentY * segmentY || 1;
+  let closest = null;
+  let closestProgress = Infinity;
+
+  for (const enemy of state.enemies) {
+    const progress = clamp(
+      ((enemy.x - fromX) * segmentX + (enemy.y - fromY) * segmentY) / segmentLengthSquared,
+      0,
+      1
+    );
+    const nearestX = fromX + segmentX * progress;
+    const nearestY = fromY + segmentY * progress;
+    const enemyScale = enemy.scale * roadDepthScale(enemy.y);
+    const hitRadius = 18 * enemyScale + projectile.r;
+    if (Math.hypot(enemy.x - nearestX, enemy.y - nearestY) <= hitRadius &&
+        progress < closestProgress) {
+      closest = enemy;
+      closestProgress = progress;
+    }
+  }
+  return closest ? { enemy: closest, progress: closestProgress } : null;
+}
+
+function detonateShell(projectile) {
+  const baseBlastRadius = projectile.ammoType === "he" ? 76 + state.cannonLevel * 3
+    : projectile.weapon.startsWith("mortar-") ? 60
+    : 48 + state.cannonLevel * 3;
+  const blastRadius = baseBlastRadius * (1 + state.blastRadiusBonus);
+  const victims = state.enemies.filter(enemy =>
+    Math.hypot(enemy.x - projectile.x, enemy.y - projectile.y) <= blastRadius
+  );
+  for (const enemy of victims) damageEnemy(enemy, projectile.damage, projectile);
+  burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 22, 155);
+}
+
+function updateProjectiles(dt) {
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const projectile = state.projectiles[i];
+    const previousX = projectile.x;
+    const previousY = projectile.y;
+    projectile.x += projectile.vx * dt;
+    projectile.y += projectile.vy * dt;
+    projectile.travelled += projectile.speed * dt;
+    projectile.progress = clamp(projectile.travelled / projectile.initialDistance, 0, 1);
+    const targetHeight = projectile.kind === "shell"
+      ? 7
+      : lerp(10, 18, roadProgress(projectile.y));
+    const baseHeight = lerp(projectile.muzzleHeight, targetHeight, projectile.progress);
+    projectile.height = baseHeight + Math.sin(projectile.progress * Math.PI) * projectile.arcHeight;
+
+    if (projectile.kind === "shell" && projectile.travelled >= projectile.initialDistance) {
+      projectile.x = projectile.targetX;
+      projectile.y = projectile.targetY;
+      projectile.height = 7;
+      detonateShell(projectile);
+      state.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (projectile.kind === "bullet") {
+      const hit = segmentEnemyHit(projectile, previousX, previousY, projectile.x, projectile.y);
+      if (hit) {
+        projectile.x = lerp(previousX, projectile.x, hit.progress);
+        projectile.y = lerp(previousY, projectile.y, hit.progress);
+        damageEnemy(hit.enemy, projectile.damage, projectile);
+        burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 4, 65);
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+    }
+
+    if (projectile.travelled > 900 ||
+        projectile.y < PLAY_TOP - 40 ||
+        projectile.y > SHOP_TOP + 40 ||
+        projectile.x < 0 ||
+        projectile.x > W) {
+      state.projectiles.splice(i, 1);
+    }
+  }
+}
+
 function tryUpgrade(index) {
   const item = shop[index];
   if (!item) return;
@@ -1232,82 +1312,7 @@ function update(dt) {
   }
 
   updateWeapons(dt);
-
-  for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const projectile = state.projectiles[i];
-    if (!state.enemies.includes(projectile.target)) {
-      const nextTarget = priorityTarget(projectile.weapon === "sniper" ? "heavy" : "front");
-      if (nextTarget) {
-        projectile.retargetStartX = projectile.aimX ?? projectile.target?.x ?? projectile.x;
-        projectile.retargetStartY = projectile.aimY ?? projectile.target?.y ?? projectile.y;
-        projectile.retargetProgress = 0;
-      }
-      projectile.target = nextTarget;
-    }
-    if (!projectile.target) {
-      state.projectiles.splice(i, 1);
-      continue;
-    }
-
-    if (projectile.retargetProgress < 1) {
-      projectile.retargetProgress = Math.min(
-        1,
-        projectile.retargetProgress + dt / projectile.retargetDuration
-      );
-      const amount = projectile.retargetProgress;
-      const eased = amount * amount * (3 - 2 * amount);
-      projectile.aimX = lerp(projectile.retargetStartX, projectile.target.x, eased);
-      projectile.aimY = lerp(projectile.retargetStartY, projectile.target.y, eased);
-    } else {
-      const follow = Math.min(1, dt * 12);
-      projectile.aimX += (projectile.target.x - projectile.aimX) * follow;
-      projectile.aimY += (projectile.target.y - projectile.aimY) * follow;
-    }
-
-    const speed = projectile.kind === "shell" ? 350 : projectile.weapon === "sniper" ? 720 : 560;
-    const aimDx = projectile.aimX - projectile.x;
-    const aimDy = projectile.aimY - projectile.y;
-    const aimDistance = Math.hypot(aimDx, aimDy) || 1;
-    const turnRate = projectile.kind === "shell" ? 5.5 : projectile.weapon === "sniper" ? 10 : 7;
-    const steer = Math.min(1, dt * turnRate);
-    projectile.vx += (aimDx / aimDistance * speed - projectile.vx) * steer;
-    projectile.vy += (aimDy / aimDistance * speed - projectile.vy) * steer;
-    projectile.x += projectile.vx * dt;
-    projectile.y += projectile.vy * dt;
-    projectile.travelled += speed * dt;
-    projectile.progress = clamp(projectile.travelled / projectile.initialDistance, 0, 1);
-    const targetHeight = projectile.kind === "shell"
-      ? 7
-      : lerp(10, 18, roadProgress(projectile.y));
-    const baseHeight = lerp(projectile.muzzleHeight, targetHeight, projectile.progress);
-    projectile.height = baseHeight + Math.sin(projectile.progress * Math.PI) * projectile.arcHeight;
-
-    const targetScale = projectile.target.scale * roadDepthScale(projectile.target.y);
-    const hitRadius = 18 * targetScale + projectile.r;
-    const targetDistance = Math.hypot(
-      projectile.target.x - projectile.x,
-      projectile.target.y - projectile.y
-    );
-    if (targetDistance <= hitRadius) {
-      if (projectile.kind === "shell") {
-        const baseBlastRadius = projectile.ammoType === "he" ? 76 + state.cannonLevel * 3
-          : projectile.weapon.startsWith("mortar-") ? 60
-          : 48 + state.cannonLevel * 3;
-        const blastRadius = baseBlastRadius * (1 + state.blastRadiusBonus);
-        const victims = state.enemies.filter(enemy =>
-          Math.hypot(enemy.x - projectile.x, enemy.y - projectile.y) <= blastRadius
-        );
-        for (const enemy of victims) damageEnemy(enemy, projectile.damage, projectile);
-        burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 22, 155);
-      } else {
-        damageEnemy(projectile.target, projectile.damage, projectile);
-        burst(projectile.x, projectile.y, ammoMeta[projectile.ammoType].color, 4, 65);
-      }
-      state.projectiles.splice(i, 1);
-    } else if (projectile.y < PLAY_TOP - 40 || projectile.x < 0 || projectile.x > W) {
-      state.projectiles.splice(i, 1);
-    }
-  }
+  updateProjectiles(dt);
 
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
