@@ -875,7 +875,25 @@ function startBeltEvent(type, duration = 7) {
   }
 }
 
+function enemyBeltJamLimit() {
+  return waveBook[state.wave]?.stageWave === WAVES_PER_STAGE ? 2 : 1;
+}
+
+function tryStartEnemyBeltJam(duration, label, y) {
+  if (state.beltEvent === "jam" ||
+      state.enemyBeltJamCooldown > 0 ||
+      state.enemyBeltJamsThisWave >= enemyBeltJamLimit()) {
+    return false;
+  }
+  state.enemyBeltJamsThisWave++;
+  state.enemyBeltJamCooldown = ENEMY_BELT_JAM_COOLDOWN;
+  startBeltEvent("jam", duration);
+  addFloater(label, BELT.x + BELT.w / 2, y, "#ff8874");
+  return true;
+}
+
 function updateEvents(dt) {
+  state.enemyBeltJamCooldown = Math.max(0, state.enemyBeltJamCooldown - dt);
   if (state.beltEvent !== "jam") state.eventTimer -= dt;
   if (state.beltEvent && state.beltEvent !== "jam") state.eventDuration -= dt;
 
@@ -884,7 +902,7 @@ function updateEvents(dt) {
   }
   if (state.eventTimer <= 0 && !state.beltEvent) {
     const roll = Math.random();
-    const type = roll < 0.28 ? "jam" : roll < 0.56 ? "overload" : roll < 0.82 ? "supply" : "rare";
+    const type = roll < 0.14 ? "jam" : roll < 0.46 ? "overload" : roll < 0.76 ? "supply" : "rare";
     startBeltEvent(type, type === "jam" ? 9 : 6);
     state.eventTimer = rand(17, 25);
   }
@@ -1034,6 +1052,8 @@ function update(dt) {
       state.waveClearTimer = null;
       state.focusDefenseTarget = null;
       state.defenseTransitionTimer = 0;
+      state.enemyBeltJamCooldown = 0;
+      state.enemyBeltJamsThisWave = 0;
       state.spawned = 0;
       state.spawnTimer = 0;
       announce(`第 ${currentStageNumber()} 关 · 第 ${currentStageWave()} 波`);
@@ -1192,8 +1212,7 @@ function update(dt) {
 
     if (enemy.type === "saboteur" && !enemy.sabotageDone && enemy.y > 340) {
       enemy.sabotageDone = true;
-      startBeltEvent("jam", 8);
-      addFloater("产线被破坏", BELT.x + BELT.w / 2, 210, "#ff8874");
+      tryStartEnemyBeltJam(8, "产线被破坏", 210);
     }
 
     if (enemy.type === "boss") {
@@ -1205,8 +1224,7 @@ function update(dt) {
           spawnEnemy("saboteur", false);
           addFloater("召集援军", enemy.x, enemy.y - 52, "#ff8874");
         } else {
-          startBeltEvent("jam", 9);
-          addFloater("冲击产线", BELT.x + BELT.w / 2, 185, "#ff8874");
+          tryStartEnemyBeltJam(9, "冲击产线", 185);
         }
         enemy.bossTimer = enemy.shield > 0 ? 5.2 : 3.9;
       }

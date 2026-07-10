@@ -48,6 +48,7 @@ const HOME_ATTACK_Y = 625;
 const DEFENSE_REPAIR_DURATION = 5;
 const BELT_REPAIR_BASE_DURATION = 3;
 const BELT_REPAIR_POINT = { x: PICKUP_X - 18, y: 570 };
+const ENEMY_BELT_JAM_COOLDOWN = 22;
 const BASE_COIN_INTERVAL = 5;
 const MAX_BASE_INCOME_LEVEL = 5;
 const MAX_PRODUCTION_LEVEL = 20;
@@ -126,6 +127,8 @@ const state = {
   eventTimer: 14,
   beltEvent: null,
   eventDuration: 0,
+  enemyBeltJamCooldown: 0,
+  enemyBeltJamsThisWave: 0,
   beltOffset: 0,
   flash: 0,
   sound: true,
@@ -860,6 +863,8 @@ function resetStageState(mode = "playing") {
     eventTimer: 14,
     beltEvent: null,
     eventDuration: 0,
+    enemyBeltJamCooldown: 0,
+    enemyBeltJamsThisWave: 0,
     beltOffset: 0,
     flash: 0,
     particles: [],
