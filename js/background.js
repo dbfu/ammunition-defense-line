@@ -443,8 +443,11 @@ function drawHome() {
       index < state.lives ? "#ee5a48" : "#29352f"
     );
   }
-  fillRound(x - 25, baseY - 48, 50, 15, 4, "rgba(23,35,28,0.88)");
-  text("基地", x, baseY - 40.5, 9, "#fff4c5");
+  fillRound(x - 31, baseY - 48, 62, 15, 4, "rgba(23,35,28,0.88)");
+  text(`基地 +${baseCoinAmount()}`, x, baseY - 40.5, 8, "#fff4c5");
+  const incomeProgress = 1 - clamp(state.baseCoinTimer / BASE_COIN_INTERVAL, 0, 1);
+  fillRound(x - 28, baseY - 32, 56, 3, 1.5, "#29352f");
+  fillRound(x - 28, baseY - 32, 56 * incomeProgress, 3, 1.5, "#ffc43d");
 }
 
 function drawDefensePad(position, large = false) {

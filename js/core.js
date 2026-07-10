@@ -49,6 +49,8 @@ const DEFENSE_MAX_HP = 3;
 const HOME_MAX_HP = 5;
 const HOME_ATTACK_Y = 625;
 const DEFENSE_REPAIR_DURATION = 5;
+const BASE_COIN_INTERVAL = 5;
+const MAX_BASE_INCOME_LEVEL = 5;
 const MAX_PRODUCTION_LEVEL = 20;
 const MAX_GUNNER_LEVEL = 20;
 const MAX_CANNON_LEVEL = 20;
@@ -69,6 +71,8 @@ const state = {
   earned: 0,
   kills: 0,
   lives: HOME_MAX_HP,
+  baseCoinTimer: BASE_COIN_INTERVAL,
+  baseIncomeLevel: 1,
   wave: 0,
   waveActive: false,
   waveClearTimer: null,
@@ -191,6 +195,10 @@ function currentStageNumber() {
 
 function currentStageWave() {
   return Math.min(WAVES_PER_STAGE, state.wave % WAVES_PER_STAGE + 1);
+}
+
+function baseCoinAmount() {
+  return 5 + (state.baseIncomeLevel - 1) * 3;
 }
 
 const shop = [
@@ -585,6 +593,14 @@ function choicePool() {
       apply: () => { state.killCoinBonus += 0.15; }
     },
     {
+      id: "baseIncome",
+      mark: "基",
+      title: "基地经济",
+      desc: "基地每 5 秒产出的金币增加 3",
+      eligible: () => state.baseIncomeLevel < MAX_BASE_INCOME_LEVEL,
+      apply: () => { state.baseIncomeLevel++; }
+    },
+    {
       id: "waveRepair",
       mark: "补",
       title: "维修补给",
@@ -751,6 +767,8 @@ function resetStageState(mode = "playing") {
     last: performance.now(),
     coins: 220,
     lives: HOME_MAX_HP,
+    baseCoinTimer: BASE_COIN_INTERVAL,
+    baseIncomeLevel: 1,
     waveActive: false,
     waveClearTimer: null,
     waveTimer: 1.2,

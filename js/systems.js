@@ -903,6 +903,15 @@ function update(dt) {
   state.time += dt;
   state.defenseHitCooldown = Math.max(0, state.defenseHitCooldown - dt);
   state.homeHitCooldown = Math.max(0, state.homeHitCooldown - dt);
+  state.baseCoinTimer -= dt;
+  if (state.baseCoinTimer <= 0) {
+    const amount = baseCoinAmount();
+    state.coins += amount;
+    state.earned += amount;
+    state.baseCoinTimer += BASE_COIN_INTERVAL;
+    burst(ROAD.x + ROAD.w / 2, 646, "#ffc43d", 8, 75);
+    addFloater(`基地收益 +${amount}`, ROAD.x + ROAD.w / 2, 615, "#ffc43d");
+  }
   updateEvents(dt);
   const baseBeltSpeed = state.beltEvent === "jam" ? 0 : state.beltEvent === "overload" ? 180 : 110;
   const beltSpeed = baseBeltSpeed * (1 + state.beltSpeedBonus);
