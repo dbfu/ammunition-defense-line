@@ -442,7 +442,14 @@ function drawDefenseDurability(position, health, yOffset) {
 
 function drawFocusedDefense() {
   const target = state.focusDefenseTarget;
-  if (!target || state.wallHealth > 0 || state.enemies.length === 0) return;
+  if (!target || state.wallHealth > 0 || defenseHealth(target) <= 0) return;
+  const targetKey = defenseTargetKey(target);
+  const activelyTargeted = state.enemies.some(enemy =>
+    (enemy.movement === "approachingDefense" || enemy.movement === "attackingDefense") &&
+    enemy.attackTarget &&
+    defenseTargetKey(enemy.attackTarget) === targetKey
+  );
+  if (!activelyTargeted) return;
   const position = defensePosition(target);
   const pulse = 0.5 + Math.sin(state.time * 8) * 0.15;
   ctx.save();

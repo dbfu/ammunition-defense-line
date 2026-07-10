@@ -543,6 +543,11 @@ function updateWorkers(dt) {
       if (worker.wait <= 0) {
         setDefenseHealth(target, defenseMaxHealth(target));
         setDefenseRepairWave(target, Infinity);
+        if (target.kind === "wall" ||
+            (state.focusDefenseTarget &&
+             defenseTargetKey(target) === defenseTargetKey(state.focusDefenseTarget))) {
+          state.focusDefenseTarget = null;
+        }
         if (target.kind !== "wall" && state.waveRepair > 0) {
           if (target.kind === "gunner") {
             const magazine = state.gunnerMagazines[target.index];
@@ -967,6 +972,8 @@ function update(dt) {
     if (state.waveTimer <= 0 && state.wave < waveBook.length) {
       state.waveActive = true;
       state.waveClearTimer = null;
+      state.focusDefenseTarget = null;
+      state.defenseTransitionTimer = 0;
       state.spawned = 0;
       state.spawnTimer = 0;
       announce(`第 ${currentStageNumber()} 关 · 第 ${currentStageWave()} 波`);
@@ -992,6 +999,7 @@ function update(dt) {
     if (waveCleared && state.waveClearTimer <= 0) {
       state.waveActive = false;
       state.waveClearTimer = null;
+      state.focusDefenseTarget = null;
       const clearedWave = wave;
       state.wave++;
       if (state.wave >= waveBook.length) {
