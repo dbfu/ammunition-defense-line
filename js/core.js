@@ -45,7 +45,7 @@ const ENEMY_SPAWN_Y = 138;
 const GUNNER_MAG_CAPACITY = 5;
 const CANNON_MAG_CAPACITY = 2;
 const WALL_MAX_HP = 5;
-const DEFENSE_MAX_HP = 3;
+const DEFENSE_MAX_HP = 5;
 const HOME_MAX_HP = 5;
 const HOME_ATTACK_Y = 625;
 const DEFENSE_REPAIR_DURATION = 5;
@@ -120,6 +120,7 @@ const state = {
   waveRepair: 0,
   gateMax: HOME_MAX_HP,
   defenseHitCooldown: 0,
+  defenseTransitionTimer: 0,
   focusDefenseTarget: null,
   homeHitCooldown: 0,
   mechanicTimer: 12,
@@ -815,6 +816,7 @@ function resetStageState(mode = "playing") {
     waveRepair: 0,
     gateMax: HOME_MAX_HP,
     defenseHitCooldown: 0,
+    defenseTransitionTimer: 0,
     focusDefenseTarget: null,
     homeHitCooldown: 0,
     mechanicTimer: 12,

@@ -438,6 +438,32 @@ function drawDefenseDurability(position, health, yOffset) {
   );
 }
 
+function drawFocusedDefense() {
+  const target = state.focusDefenseTarget;
+  if (!target || state.wallHealth > 0 || state.enemies.length === 0) return;
+  const position = defensePosition(target);
+  const pulse = 0.5 + Math.sin(state.time * 8) * 0.15;
+  ctx.save();
+  ctx.strokeStyle = `rgba(255,196,61,${pulse})`;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.ellipse(
+    position.x,
+    position.y + 4,
+    target.kind === "cannon" ? 38 : 33,
+    target.kind === "cannon" ? 31 : 27,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.stroke();
+  ctx.setLineDash([]);
+  fillRound(position.x - 28, position.y - 62, 56, 17, 5, "rgba(91,45,42,0.92)");
+  text("正在拆除", position.x, position.y - 53.5, 8, "#fff4c5");
+  ctx.restore();
+}
+
 function drawBrokenDefense(position, label, yOffset) {
   ctx.save();
   ctx.translate(position.x, position.y);
@@ -826,6 +852,7 @@ function draw() {
     const type = state.unlocks.mortar && i === state.cannonCount - 1 ? "mortar" : "cannon";
     drawCannon(CANNON_SLOTS[i], i, type);
   }
+  drawFocusedDefense();
   drawRepairProgress();
   drawBeltStatus();
   drawWaveLabel();

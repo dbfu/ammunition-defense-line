@@ -696,6 +696,7 @@ function damageDefense(target, enemy) {
     } else if (target.kind === "cannon") {
       state.cannonMagazines[target.index] = { shell: 0, fire: 0, he: 0 };
     }
+    state.defenseTransitionTimer = target.kind === "wall" ? 1.2 : 0.8;
     state.focusDefenseTarget = null;
     enemy.attackTarget = null;
   }
@@ -710,6 +711,7 @@ function enemyAttackInterval(enemy) {
 }
 
 function performEnemyAttack(enemy) {
+  if (state.wallHealth <= 0 && state.defenseTransitionTimer > 0) return;
   const target = state.wallHealth > 0
     ? { kind: "wall", index: 0 }
     : chooseEnemyDefenseTarget(enemy);
@@ -721,7 +723,7 @@ function performEnemyAttack(enemy) {
   }
   if (state.defenseHitCooldown > 0) return;
   enemy.attackFlash = 0.24;
-  state.defenseHitCooldown = 0.55;
+  state.defenseHitCooldown = target.kind === "wall" ? 0.55 : 0.9;
   damageDefense(target, enemy);
   beep(105, 0.13, "sawtooth", 0.045);
 }
@@ -902,6 +904,7 @@ function tryUpgrade(index) {
 function update(dt) {
   state.time += dt;
   state.defenseHitCooldown = Math.max(0, state.defenseHitCooldown - dt);
+  state.defenseTransitionTimer = Math.max(0, state.defenseTransitionTimer - dt);
   state.homeHitCooldown = Math.max(0, state.homeHitCooldown - dt);
   state.baseCoinTimer -= dt;
   if (state.baseCoinTimer <= 0) {
