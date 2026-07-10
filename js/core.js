@@ -14,6 +14,7 @@ const soundButton = document.getElementById("soundButton");
 const announcer = document.getElementById("announcer");
 const nextStageButton = document.getElementById("nextStageButton");
 const continueStageButton = document.getElementById("continueStageButton");
+const continueGameButton = document.getElementById("continueGameButton");
 
 const W = 430;
 const H = 820;
@@ -58,6 +59,7 @@ const MAX_DAMAGE_BONUS = 1.2;
 const TOTAL_STAGES = 10;
 const WAVES_PER_STAGE = 10;
 const TOTAL_WAVES = TOTAL_STAGES * WAVES_PER_STAGE;
+const STAGE_PROGRESS_KEY = "ammo-defense-stage-progress";
 
 ctx.scale(SCALE, SCALE);
 ctx.lineJoin = "round";
@@ -142,6 +144,7 @@ const state = {
   choiceRefreshes: 0,
   stageStartEarned: 0,
   stageStartKills: 0,
+  savedStage: readSavedStage(),
   bestWave: Number(localStorage.getItem("mining-defense-best") || 0)
 };
 
@@ -198,6 +201,28 @@ function currentStageNumber() {
 
 function currentStageWave() {
   return Math.min(WAVES_PER_STAGE, state.wave % WAVES_PER_STAGE + 1);
+}
+
+function readSavedStage() {
+  const saved = Number(localStorage.getItem(STAGE_PROGRESS_KEY));
+  if (!Number.isFinite(saved)) return 1;
+  return Math.min(TOTAL_STAGES, Math.max(1, Math.floor(saved)));
+}
+
+function updateContinueGameButton() {
+  const savedStage = readSavedStage();
+  state.savedStage = savedStage;
+  continueGameButton.hidden = savedStage <= 1;
+  continueGameButton.textContent = `继续第 ${savedStage} 关`;
+}
+
+function saveStageProgress(stage) {
+  const normalized = Math.min(TOTAL_STAGES, Math.max(1, Math.floor(stage)));
+  const savedStage = Math.max(readSavedStage(), normalized);
+  localStorage.setItem(STAGE_PROGRESS_KEY, String(savedStage));
+  state.savedStage = savedStage;
+  updateContinueGameButton();
+  return savedStage;
 }
 
 function baseCoinAmount() {
@@ -879,9 +904,10 @@ function resetStageState(mode = "playing") {
   addWorker();
 }
 
-function resetGame() {
+function startGameAtStage(stage) {
+  const normalizedStage = Math.min(TOTAL_STAGES, Math.max(1, Math.floor(stage)));
   Object.assign(state, {
-    wave: 0,
+    wave: (normalizedStage - 1) * WAVES_PER_STAGE,
     earned: 0,
     kills: 0,
     stageStartEarned: 0,
@@ -894,12 +920,22 @@ function resetGame() {
   stageOverlay.hidden = true;
   choiceOverlay.hidden = true;
   pauseButton.hidden = false;
-  announce("第 1 关 · 第 1 波准备");
+  saveStageProgress(normalizedStage);
+  announce(`第 ${normalizedStage} 关 · 第 1 波准备`);
   beep(320, 0.08, "square", 0.05);
   requestAnimationFrame(loop);
 }
 
+function resetGame() {
+  startGameAtStage(1);
+}
+
+function continueSavedGame() {
+  startGameAtStage(readSavedStage());
+}
+
 function showStageClear(completedStage) {
+  saveStageProgress(completedStage + 1);
   state.stageStartEarned = state.earned;
   state.stageStartKills = state.kills;
   resetStageState("stageClear");
@@ -917,6 +953,7 @@ function showStageClear(completedStage) {
 
 function startNextStage() {
   if (state.mode !== "stageClear") return;
+  saveStageProgress(currentStageNumber());
   state.mode = "playing";
   state.waveTimer = 1.5;
   state.last = performance.now();
@@ -928,6 +965,7 @@ function startNextStage() {
 
 function retryCurrentStage() {
   const stage = currentStageNumber();
+  saveStageProgress(stage);
   state.wave = (stage - 1) * WAVES_PER_STAGE;
   state.earned = state.stageStartEarned;
   state.kills = state.stageStartKills;
@@ -960,6 +998,7 @@ function resumeGame() {
 }
 
 function endGame(won) {
+  saveStageProgress(won ? TOTAL_STAGES : currentStageNumber());
   state.mode = won ? "won" : "lost";
   pauseButton.hidden = true;
   resultOverlay.hidden = false;

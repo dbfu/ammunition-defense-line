@@ -65,6 +65,7 @@ window.addEventListener("keydown", (event) => {
 });
 
 document.getElementById("startButton").addEventListener("click", resetGame);
+continueGameButton.addEventListener("click", continueSavedGame);
 document.getElementById("restartButton").addEventListener("click", resetGame);
 document.getElementById("restartButtonPause").addEventListener("click", resetGame);
 document.getElementById("resumeButton").addEventListener("click", resumeGame);
@@ -101,6 +102,7 @@ closeHelpButton.addEventListener("click", () => {
 });
 
 refreshChoicesButton.addEventListener("click", refreshChoices);
+updateContinueGameButton();
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && state.mode === "playing") pauseGame();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#17231c">
   <title>弹药防线</title>
-  <link rel="stylesheet" href="styles.css?v=20260711-0232">
+  <link rel="stylesheet" href="styles.css?v=20260711-0240">
 </head>
 <body>
   <main class="app-shell" aria-label="弹药防线 H5 游戏">
@@ -24,6 +24,7 @@
           <h1>弹药<br>防线</h1>
           <p class="tagline">生产子弹与炮弹，调度搬运工<br>为枪械和炮台持续装填</p>
           <button id="startButton" class="primary-button" type="button">开始游戏</button>
+          <button id="continueGameButton" class="secondary-button" type="button" hidden>继续第 2 关</button>
           <button id="startHelpButton" class="secondary-button" type="button">操作说明</button>
         </div>
       </div>
@@ -80,7 +81,7 @@
             <div><strong>维修</strong><span>产线基础维修 3 秒，可通过“维修专精”缩短；城墙与阵地维修仍需 5 秒。</span></div>
             <div><strong>基地</strong><span>基地每 5 秒自动产出金币；“基地经济”补给可以提高单次收益。</span></div>
             <div><strong>升级</strong><span>枪手和炮台先添加到三个，满员后购买才会强化全体；特殊改造按 1→2→3 顺序应用。</span></div>
-            <div><strong>关卡</strong><span>共 10 关，每关 10 波；关底迎战 Boss，过关后阵地与资源全部重置。</span></div>
+            <div><strong>关卡</strong><span>共 10 关，每关 10 波；已到达的最高关卡会保存在本机，下次可从该关继续。</span></div>
           </div>
           <button id="closeHelpButton" class="primary-button" type="button">返回游戏</button>
         </div>
@@ -90,10 +91,10 @@
     </section>
   </main>
 
-  <script src="js/core.js?v=20260711-0232"></script>
-  <script src="js/systems.js?v=20260711-0232"></script>
-  <script src="js/background.js?v=20260711-0232"></script>
-  <script src="js/render.js?v=20260711-0232"></script>
-  <script src="game.js?v=20260711-0232"></script>
+  <script src="js/core.js?v=20260711-0240"></script>
+  <script src="js/systems.js?v=20260711-0240"></script>
+  <script src="js/background.js?v=20260711-0240"></script>
+  <script src="js/render.js?v=20260711-0240"></script>
+  <script src="game.js?v=20260711-0240"></script>
 </body>
 </html>
