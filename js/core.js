@@ -35,10 +35,7 @@ const CANNON_SLOTS = [
   { x: 370, y: 575 }
 ];
 const GUN = GUN_SLOTS[0];
-const MACHINE = GUN_SLOTS[1];
-const SNIPER = GUN_SLOTS[2];
 const CANNON = CANNON_SLOTS[0];
-const MORTAR = CANNON_SLOTS[2];
 const GATE_Y = 452;
 const ROAD_HORIZON_Y = 116;
 const ENEMY_SPAWN_Y = 138;
@@ -108,6 +105,7 @@ const state = {
     sniper: false,
     mortar: false
   },
+  specialSlots: { machine: null, sniper: null, mortar: null },
   roleLevels: { porter: 1, loader: 1, dispatcher: 1, mechanic: 1 },
   damageBonus: 0,
   gunnerMagCapacity: GUNNER_MAG_CAPACITY,
@@ -200,6 +198,37 @@ function currentStageWave() {
 
 function baseCoinAmount() {
   return 5 + (state.baseIncomeLevel - 1) * 3;
+}
+
+function nextGunnerSpecialSlot() {
+  const occupied = new Set(
+    [state.specialSlots.machine, state.specialSlots.sniper]
+      .filter(index => Number.isInteger(index))
+  );
+  for (let index = 0; index < state.gunnerCount; index++) {
+    if (!occupied.has(index)) return index;
+  }
+  return null;
+}
+
+function nextCannonSpecialSlot() {
+  const occupied = new Set(
+    [state.specialSlots.mortar].filter(index => Number.isInteger(index))
+  );
+  for (let index = 0; index < state.cannonCount; index++) {
+    if (!occupied.has(index)) return index;
+  }
+  return null;
+}
+
+function gunnerSpecialAt(index) {
+  if (state.unlocks.machine && state.specialSlots.machine === index) return "machine";
+  if (state.unlocks.sniper && state.specialSlots.sniper === index) return "sniper";
+  return null;
+}
+
+function cannonSpecialAt(index) {
+  return state.unlocks.mortar && state.specialSlots.mortar === index ? "mortar" : null;
 }
 
 const shop = [
@@ -483,25 +512,32 @@ function choicePool() {
       id: "machine",
       mark: "MG",
       title: "机枪阵地",
-      desc: "将第二名枪手改装为高速机枪，持续压制小怪",
-      eligible: () => !state.unlocks.machine && state.gunnerCount >= 2,
-      apply: () => { state.unlocks.machine = true; }
+      desc: "按 1→2→3 顺序改装下一名枪手，持续压制小怪",
+      eligible: () => !state.unlocks.machine && nextGunnerSpecialSlot() !== null,
+      apply: () => {
+        state.specialSlots.machine = nextGunnerSpecialSlot();
+        state.unlocks.machine = true;
+      }
     },
     {
       id: "sniper",
       mark: "SR",
       title: "狙击阵地",
-      desc: "将第三名枪手改装为狙击手，优先攻击重甲目标",
-      eligible: () => !state.unlocks.sniper && state.gunnerCount >= 3,
-      apply: () => { state.unlocks.sniper = true; }
+      desc: "按 1→2→3 顺序改装下一名枪手，优先攻击重甲目标",
+      eligible: () => !state.unlocks.sniper && nextGunnerSpecialSlot() !== null,
+      apply: () => {
+        state.specialSlots.sniper = nextGunnerSpecialSlot();
+        state.unlocks.sniper = true;
+      }
     },
     {
       id: "mortar",
       mark: "M",
       title: "迫击炮阵地",
-      desc: "将第三座炮台改装为迫击炮，自动进行范围炮击",
-      eligible: () => !state.unlocks.mortar && state.cannonCount >= 3,
+      desc: "按 1→2→3 顺序改装下一座炮台，自动进行范围炮击",
+      eligible: () => !state.unlocks.mortar && nextCannonSpecialSlot() !== null,
       apply: () => {
+        state.specialSlots.mortar = nextCannonSpecialSlot();
         state.unlocks.mortar = true;
       }
     },
@@ -804,6 +840,7 @@ function resetStageState(mode = "playing") {
       sniper: false,
       mortar: false
     },
+    specialSlots: { machine: null, sniper: null, mortar: null },
     roleLevels: { porter: 1, loader: 1, dispatcher: 1, mechanic: 1 },
     damageBonus: 0,
     gunnerMagCapacity: GUNNER_MAG_CAPACITY,

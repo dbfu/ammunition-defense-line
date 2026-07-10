@@ -609,12 +609,14 @@ function drawCannon(position, index, type = "cannon") {
 }
 
 function drawExtraWeapons() {
-  if (state.gunnerCount >= 2 && state.unlocks.machine) {
-    if (!gunnerOperational(1)) {
-      drawBrokenDefense(MACHINE, "枪2", 41);
+  const machineIndex = state.specialSlots.machine;
+  if (state.unlocks.machine && Number.isInteger(machineIndex)) {
+    const position = GUN_SLOTS[machineIndex];
+    if (!gunnerOperational(machineIndex)) {
+      drawBrokenDefense(position, `枪${machineIndex + 1}`, 41);
     } else {
       ctx.save();
-      ctx.translate(MACHINE.x, MACHINE.y);
+      ctx.translate(position.x, position.y);
       fillRound(-13, 2, 26, 16, 5, "#485c4c");
       strokeRound(-13, 2, 26, 16, 5, "#17231c", 2.5);
       ctx.strokeStyle = "#17231c";
@@ -624,20 +626,22 @@ function drawExtraWeapons() {
       ctx.lineTo(2, -25);
       ctx.stroke();
       text("MG", 0, 10, 7, "#fff4c5");
-      drawGunnerMagazine(1);
+      drawGunnerMagazine(machineIndex);
       fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
-      text(`2 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
+      text(`${machineIndex + 1} · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
       ctx.restore();
-      drawDefenseDurability(MACHINE, state.gunnerHealth[1], 41);
+      drawDefenseDurability(position, state.gunnerHealth[machineIndex], 41);
     }
   }
 
-  if (state.gunnerCount >= 3 && state.unlocks.sniper) {
-    if (!gunnerOperational(2)) {
-      drawBrokenDefense(SNIPER, "枪3", 41);
+  const sniperIndex = state.specialSlots.sniper;
+  if (state.unlocks.sniper && Number.isInteger(sniperIndex)) {
+    const position = GUN_SLOTS[sniperIndex];
+    if (!gunnerOperational(sniperIndex)) {
+      drawBrokenDefense(position, `枪${sniperIndex + 1}`, 41);
     } else {
       ctx.save();
-      ctx.translate(SNIPER.x, SNIPER.y);
+      ctx.translate(position.x, position.y);
       ctx.fillStyle = "#344f69";
       ctx.strokeStyle = "#17231c";
       ctx.lineWidth = 2.5;
@@ -653,11 +657,11 @@ function drawExtraWeapons() {
       ctx.beginPath();
       ctx.arc(3, -19, 3, 0, Math.PI * 2);
       ctx.fill();
-      drawGunnerMagazine(2);
+      drawGunnerMagazine(sniperIndex);
       fillRound(-20, 24, 40, 13, 6, "rgba(23,35,28,0.82)");
-      text(`3 · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
+      text(`${sniperIndex + 1} · 强${state.gunnerLevel}`, 0, 30.5, 7, "#fff4c5");
       ctx.restore();
-      drawDefenseDurability(SNIPER, state.gunnerHealth[2], 41);
+      drawDefenseDurability(position, state.gunnerHealth[sniperIndex], 41);
     }
   }
 }
@@ -853,12 +857,11 @@ function draw() {
   drawDepot();
   for (const worker of state.workers) drawWorker(worker);
   for (let i = 0; i < state.gunnerCount; i++) {
-    const specialSlot = (i === 1 && state.unlocks.machine) || (i === 2 && state.unlocks.sniper);
-    if (!specialSlot) drawGun(GUN_SLOTS[i], i);
+    if (!gunnerSpecialAt(i)) drawGun(GUN_SLOTS[i], i);
   }
   drawExtraWeapons();
   for (let i = 0; i < state.cannonCount; i++) {
-    const type = state.unlocks.mortar && i === state.cannonCount - 1 ? "mortar" : "cannon";
+    const type = cannonSpecialAt(i) || "cannon";
     drawCannon(CANNON_SLOTS[i], i, type);
   }
   drawFocusedDefense();

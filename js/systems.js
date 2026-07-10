@@ -129,8 +129,10 @@ function spawnProjectile(ammoType, target, weapon = "gun") {
   const gunIndex = weapon.startsWith("gun-") ? Number(weapon.split("-")[1]) : -1;
   const cannonIndex = weapon.startsWith("cannon-") ? Number(weapon.split("-")[1]) : -1;
   const mortarIndex = weapon.startsWith("mortar-") ? Number(weapon.split("-")[1]) : -1;
-  const origin = weapon === "machine" ? MACHINE
-    : weapon === "sniper" ? SNIPER
+  const machineIndex = state.specialSlots.machine;
+  const sniperIndex = state.specialSlots.sniper;
+  const origin = weapon === "machine" && Number.isInteger(machineIndex) ? GUN_SLOTS[machineIndex]
+    : weapon === "sniper" && Number.isInteger(sniperIndex) ? GUN_SLOTS[sniperIndex]
     : gunIndex >= 0 ? GUN_SLOTS[gunIndex]
     : mortarIndex >= 0 ? CANNON_SLOTS[mortarIndex]
     : cannonIndex >= 0 ? CANNON_SLOTS[cannonIndex]
@@ -869,8 +871,7 @@ function updateWeapons(dt) {
 
   for (let i = 0; i < state.gunnerCount; i++) {
     if (!gunnerOperational(i)) continue;
-    const specialSlot = (i === 1 && state.unlocks.machine) || (i === 2 && state.unlocks.sniper);
-    if (specialSlot || !front || state.gunTimers[i] > 0) continue;
+    if (gunnerSpecialAt(i) || !front || state.gunTimers[i] > 0) continue;
     const ammo = takeAmmo("bullet", i);
     if (ammo) {
       spawnProjectile(ammo, front, `gun-${i}`);
@@ -880,8 +881,7 @@ function updateWeapons(dt) {
 
   for (let i = 0; i < state.cannonCount; i++) {
     if (!cannonOperational(i)) continue;
-    const mortarSlot = state.unlocks.mortar && i === state.cannonCount - 1;
-    if (mortarSlot || !front || state.cannonTimers[i] > 0) continue;
+    if (cannonSpecialAt(i) || !front || state.cannonTimers[i] > 0) continue;
     const ammo = takeAmmo("shell", i);
     if (ammo) {
       spawnProjectile(ammo, front, `cannon-${i}`);
@@ -889,28 +889,31 @@ function updateWeapons(dt) {
     }
   }
 
-  if (front && state.gunnerCount >= 2 && gunnerOperational(1) &&
+  const machineIndex = state.specialSlots.machine;
+  if (front && Number.isInteger(machineIndex) && gunnerOperational(machineIndex) &&
       state.unlocks.machine && state.weaponTimers.machine <= 0) {
-    const ammo = takeAmmo("bullet", 1);
+    const ammo = takeAmmo("bullet", machineIndex);
     if (ammo) {
       spawnProjectile(ammo, front, "machine");
       state.weaponTimers.machine = Math.max(0.09, 0.17 - (state.gunnerLevel - 1) * 0.012);
     }
   }
 
-  if (state.gunnerCount >= 3 && gunnerOperational(2) &&
+  const sniperIndex = state.specialSlots.sniper;
+  if (Number.isInteger(sniperIndex) && gunnerOperational(sniperIndex) &&
       state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
     const heavy = priorityTarget("heavy");
-    const ammo = heavy ? takeAmmo("bullet", 2) : null;
+    const ammo = heavy ? takeAmmo("bullet", sniperIndex) : null;
     if (ammo) {
       spawnProjectile(ammo, heavy, "sniper");
       state.weaponTimers.sniper = Math.max(0.9, 1.75 - (state.gunnerLevel - 1) * 0.1);
     }
   }
 
-  if (front && state.unlocks.mortar && cannonOperational(state.cannonCount - 1) &&
+  const mortarIndex = state.specialSlots.mortar;
+  if (front && Number.isInteger(mortarIndex) && state.unlocks.mortar &&
+      cannonOperational(mortarIndex) &&
       state.weaponTimers.mortar <= 0) {
-    const mortarIndex = state.cannonCount - 1;
     const ammo = takeAmmo("shell", mortarIndex);
     if (ammo) {
       spawnProjectile(ammo, front, `mortar-${mortarIndex}`);
