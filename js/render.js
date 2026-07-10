@@ -15,6 +15,8 @@ function drawHeader() {
   strokeRound(181, 20, 78, 36, 18, "#17231c", 2);
   text(String(state.coins), 220, 38, 17, "#17231c");
 
+  text(`城墙 ${state.wallHealth}/${WALL_MAX_HP}`, 275, 61, 8,
+    state.wallHealth > 0 ? "#9ac4a2" : "#ff8874");
   text("基地", 315, 61, 8, "#9ac4a2");
   for (let i = 0; i < HOME_MAX_HP; i++) {
     drawHeart(340 + i * 11, 61, 4.4, i < state.lives ? "#ee5a48" : "#4d5b52");
@@ -249,7 +251,8 @@ function drawRepairProgress() {
     const progress = 1 - remaining / DEFENSE_REPAIR_DURATION;
     const y = position.y - 62;
     fillRound(position.x - 28, y, 56, 17, 5, "rgba(23,35,28,0.9)");
-    text(`维修 ${remaining.toFixed(1)}s`, position.x, y + 7, 8, "#fff4c5");
+    text(`${worker.targetDefense.kind === "wall" ? "修墙" : "维修"} ${remaining.toFixed(1)}s`,
+      position.x, y + 7, 8, "#fff4c5");
     fillRound(position.x - 25, y + 13, 50, 3, 1.5, "#3b4b42");
     fillRound(position.x - 25, y + 13, 50 * progress, 3, 1.5, "#65d18a");
   }

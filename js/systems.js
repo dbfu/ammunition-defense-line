@@ -324,30 +324,39 @@ function chooseCargo(worker) {
 }
 
 function defenseHealth(target) {
+  if (target.kind === "wall") return state.wallHealth;
   return target.kind === "gunner"
     ? state.gunnerHealth[target.index]
     : state.cannonHealth[target.index];
 }
 
+function defenseMaxHealth(target) {
+  return target.kind === "wall" ? WALL_MAX_HP : DEFENSE_MAX_HP;
+}
+
 function defenseRepairWave(target) {
+  if (target.kind === "wall") return state.wallRepairWave;
   return target.kind === "gunner"
     ? state.gunnerRepairWave[target.index]
     : state.cannonRepairWave[target.index];
 }
 
 function defensePosition(target) {
+  if (target.kind === "wall") return { x: ROAD.x + ROAD.w / 2, y: GATE_Y };
   return target.kind === "gunner"
     ? GUN_SLOTS[target.index]
     : CANNON_SLOTS[target.index];
 }
 
 function setDefenseHealth(target, health) {
-  if (target.kind === "gunner") state.gunnerHealth[target.index] = health;
+  if (target.kind === "wall") state.wallHealth = health;
+  else if (target.kind === "gunner") state.gunnerHealth[target.index] = health;
   else state.cannonHealth[target.index] = health;
 }
 
 function setDefenseRepairWave(target, wave) {
-  if (target.kind === "gunner") state.gunnerRepairWave[target.index] = wave;
+  if (target.kind === "wall") state.wallRepairWave = wave;
+  else if (target.kind === "gunner") state.gunnerRepairWave[target.index] = wave;
   else state.cannonRepairWave[target.index] = wave;
 }
 
@@ -357,6 +366,10 @@ function defenseTargetKey(target) {
 
 function repairableDefenses() {
   const targets = [];
+  const wallTarget = { kind: "wall", index: 0 };
+  if (state.wallHealth < WALL_MAX_HP && state.wave >= state.wallRepairWave) {
+    targets.push(wallTarget);
+  }
   for (let index = 0; index < state.gunnerCount; index++) {
     const target = { kind: "gunner", index };
     if (defenseHealth(target) < DEFENSE_MAX_HP && state.wave >= defenseRepairWave(target)) {
@@ -369,7 +382,11 @@ function repairableDefenses() {
       targets.push(target);
     }
   }
-  return targets.sort((a, b) => defenseHealth(a) - defenseHealth(b));
+  return targets.sort((a, b) => {
+    if (a.kind === "wall") return -1;
+    if (b.kind === "wall") return 1;
+    return defenseHealth(a) - defenseHealth(b);
+  });
 }
 
 function findRepairTarget(worker = null) {
@@ -499,7 +516,7 @@ function updateWorkers(dt) {
       }
     } else if (worker.state === "toRepair") {
       const target = worker.targetDefense;
-      if (!target || defenseHealth(target) >= DEFENSE_MAX_HP ||
+      if (!target || defenseHealth(target) >= defenseMaxHealth(target) ||
           state.wave < defenseRepairWave(target)) {
         returnWorkerHome(worker);
         continue;
@@ -516,15 +533,15 @@ function updateWorkers(dt) {
       }
     } else if (worker.state === "repairing") {
       const target = worker.targetDefense;
-      if (!target || defenseHealth(target) >= DEFENSE_MAX_HP ||
+      if (!target || defenseHealth(target) >= defenseMaxHealth(target) ||
           state.wave < defenseRepairWave(target)) {
         returnWorkerHome(worker);
         continue;
       }
       if (worker.wait <= 0) {
-        setDefenseHealth(target, DEFENSE_MAX_HP);
+        setDefenseHealth(target, defenseMaxHealth(target));
         setDefenseRepairWave(target, Infinity);
-        if (state.waveRepair > 0) {
+        if (target.kind !== "wall" && state.waveRepair > 0) {
           if (target.kind === "gunner") {
             const magazine = state.gunnerMagazines[target.index];
             magazine.bullet += Math.min(
@@ -541,7 +558,12 @@ function updateWorkers(dt) {
         }
         const position = defensePosition(target);
         burst(position.x, position.y, "#65d18a", 14, 90);
-        addFloater("维修完成", position.x, position.y - 48, "#65d18a");
+        addFloater(
+          target.kind === "wall" ? "城墙修复完成" : "维修完成",
+          position.x,
+          position.y - 48,
+          "#65d18a"
+        );
         beep(480, 0.09, "triangle", 0.03);
         returnWorkerHome(worker);
       }
@@ -647,6 +669,7 @@ function chooseEnemyDefenseTarget(enemy) {
 }
 
 function damageDefense(target, enemy) {
+  const maxHealth = defenseMaxHealth(target);
   const health = Math.max(0, defenseHealth(target) - 1);
   setDefenseHealth(target, health);
   const repairWave = defenseRepairWave(target);
@@ -659,16 +682,18 @@ function damageDefense(target, enemy) {
   state.flash = 0.3;
   burst(position.x, position.y, health > 0 ? "#ffb04a" : "#ee5a48", 16, 115);
   addFloater(
-    health > 0 ? `耐久 ${health}/${DEFENSE_MAX_HP}` : "阵地失守",
+    target.kind === "wall"
+      ? health > 0 ? `城墙 ${health}/${maxHealth}` : "城墙失守"
+      : health > 0 ? `耐久 ${health}/${maxHealth}` : "阵地失守",
     position.x,
-    position.y - 50,
+    position.y - (target.kind === "wall" ? 24 : 50),
     health > 0 ? "#ffc43d" : "#ff8874"
   );
 
   if (health <= 0) {
     if (target.kind === "gunner") {
       state.gunnerMagazines[target.index] = { bullet: 0, ap: 0, ice: 0 };
-    } else {
+    } else if (target.kind === "cannon") {
       state.cannonMagazines[target.index] = { shell: 0, fire: 0, he: 0 };
     }
     state.focusDefenseTarget = null;
@@ -685,7 +710,9 @@ function enemyAttackInterval(enemy) {
 }
 
 function performEnemyAttack(enemy) {
-  const target = chooseEnemyDefenseTarget(enemy);
+  const target = state.wallHealth > 0
+    ? { kind: "wall", index: 0 }
+    : chooseEnemyDefenseTarget(enemy);
   enemy.attackTarget = target;
   if (!target) {
     enemy.movement = "breaching";
@@ -700,7 +727,7 @@ function performEnemyAttack(enemy) {
 }
 
 function performHomeAttack(enemy) {
-  if (activeDefenseTargets().length > 0) {
+  if (state.wallHealth > 0 || activeDefenseTargets().length > 0) {
     enemy.movement = "attacking";
     enemy.attackTimer = 0.2;
     return;

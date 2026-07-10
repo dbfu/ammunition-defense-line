@@ -363,17 +363,8 @@ function drawDefenseDeck() {
 }
 
 function drawGate() {
-  const defenseHealthValues = [
-    ...state.gunnerHealth.slice(0, state.gunnerCount),
-    ...state.cannonHealth.slice(0, state.cannonCount)
-  ];
-  const defenseHealthTotal = defenseHealthValues
-    .reduce((sum, health) => sum + health, 0);
-  const defenseHealthMax = (state.gunnerCount + state.cannonCount) * DEFENSE_MAX_HP;
-  const destroyedCount = defenseHealthValues.filter(health => health <= 0).length;
-  const damageRatio = defenseHealthMax > 0
-    ? 1 - defenseHealthTotal / defenseHealthMax
-    : 1;
+  const missingSegments = WALL_MAX_HP - state.wallHealth;
+  const damageRatio = 1 - state.wallHealth / WALL_MAX_HP;
   ctx.fillStyle = "#26332e";
   ctx.fillRect(158, GATE_Y - 7, W - 158, 18);
   ctx.fillStyle = "#101a16";
@@ -388,8 +379,8 @@ function drawGate() {
     ctx.restore();
   }
 
-  for (let index = 0; index < destroyedCount; index++) {
-    const gapX = 184 + index * 38;
+  for (let index = 0; index < missingSegments; index++) {
+    const gapX = 184 + index * 46;
     ctx.fillStyle = "#4d564b";
     ctx.fillRect(gapX, GATE_Y - 8, 18, 20);
     ctx.fillStyle = "#252f29";

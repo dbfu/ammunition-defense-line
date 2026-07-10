@@ -44,6 +44,7 @@ const ROAD_HORIZON_Y = 116;
 const ENEMY_SPAWN_Y = 138;
 const GUNNER_MAG_CAPACITY = 5;
 const CANNON_MAG_CAPACITY = 2;
+const WALL_MAX_HP = 5;
 const DEFENSE_MAX_HP = 3;
 const HOME_MAX_HP = 5;
 const HOME_ATTACK_Y = 625;
@@ -89,6 +90,8 @@ const state = {
   cannonHealth: [DEFENSE_MAX_HP],
   gunnerRepairWave: [Infinity],
   cannonRepairWave: [Infinity],
+  wallHealth: WALL_MAX_HP,
+  wallRepairWave: Infinity,
   gunTimers: [0],
   cannonTimers: [0],
   weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
@@ -768,6 +771,8 @@ function resetStageState(mode = "playing") {
     cannonHealth: [DEFENSE_MAX_HP],
     gunnerRepairWave: [Infinity],
     cannonRepairWave: [Infinity],
+    wallHealth: WALL_MAX_HP,
+    wallRepairWave: Infinity,
     gunTimers: [0],
     cannonTimers: [0],
     weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
