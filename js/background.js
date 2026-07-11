@@ -332,7 +332,11 @@ function drawConveyor() {
 }
 
 function drawDefenseDeck() {
-  ctx.fillStyle = "#65695f";
+  const deckGradient = ctx.createLinearGradient(160, GATE_Y, W, SHOP_TOP);
+  deckGradient.addColorStop(0, "#6d7065");
+  deckGradient.addColorStop(0.55, "#5d645d");
+  deckGradient.addColorStop(1, "#4c5651");
+  ctx.fillStyle = deckGradient;
   ctx.fillRect(160, GATE_Y + 12, W - 160, SHOP_TOP - GATE_Y - 12);
 
   ctx.strokeStyle = "rgba(47,53,47,0.48)";
@@ -360,6 +364,31 @@ function drawDefenseDeck() {
   ctx.lineTo(388, 632);
   ctx.lineTo(376, 640);
   ctx.stroke();
+
+  ctx.fillStyle = "#303b36";
+  ctx.fillRect(160, GATE_Y + 13, 7, SHOP_TOP - GATE_Y - 13);
+  ctx.fillStyle = "#c4912f";
+  for (let y = GATE_Y + 22; y < SHOP_TOP; y += 28) {
+    ctx.save();
+    ctx.translate(164, y);
+    ctx.rotate(-0.55);
+    ctx.fillRect(-5, -2, 10, 4);
+    ctx.restore();
+  }
+
+  for (const point of [
+    { x: 190, y: 522 }, { x: 405, y: 524 },
+    { x: 190, y: 618 }, { x: 405, y: 618 }
+  ]) {
+    ctx.fillStyle = "#d3a23c";
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,216,92,0.18)";
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawGate() {
@@ -448,9 +477,26 @@ function drawHome() {
   const incomeProgress = 1 - clamp(state.baseCoinTimer / BASE_COIN_INTERVAL, 0, 1);
   fillRound(x - 28, baseY - 32, 56, 3, 1.5, "#29352f");
   fillRound(x - 28, baseY - 32, 56 * incomeProgress, 3, 1.5, "#ffc43d");
+
+  ctx.strokeStyle = "#17231c";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + 29, baseY - 42);
+  ctx.lineTo(x + 39, baseY - 70);
+  ctx.stroke();
+  ctx.fillStyle = state.lives > 0 ? "#66d9ff" : "#5a4037";
+  ctx.beginPath();
+  ctx.arc(x + 40, baseY - 72, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(102,217,255,0.48)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x + 40, baseY - 72, 8 + Math.sin(state.time * 3) * 1.5, -0.8, 0.8);
+  ctx.stroke();
 }
 
-function drawDefensePad(position, large = false) {
+function drawDefensePad(position, large = false, index = 0) {
   const rx = large ? 33 : 29;
   const ry = large ? 25 : 21;
   ctx.save();
@@ -459,7 +505,11 @@ function drawDefensePad(position, large = false) {
   ctx.beginPath();
   ctx.ellipse(3, 5, rx + 3, ry + 3, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = large ? "#555b54" : "#60665c";
+  const padGradient = ctx.createLinearGradient(-rx, -ry, rx, ry);
+  padGradient.addColorStop(0, large ? "#717a75" : "#767b6f");
+  padGradient.addColorStop(0.55, large ? "#555e5a" : "#5e665e");
+  padGradient.addColorStop(1, "#3f4945");
+  ctx.fillStyle = padGradient;
   ctx.strokeStyle = "#343d37";
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -473,13 +523,22 @@ function drawDefensePad(position, large = false) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.strokeStyle = "rgba(202,183,111,0.45)";
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(230,203,103,0.58)";
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.ellipse(0, 0, rx - 8, ry - 6, 0, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = "#d09b32";
-  for (const x of [-rx + 7, rx - 7]) ctx.fillRect(x - 2, -2, 4, 4);
+  ctx.fillStyle = "#d0a13b";
+  for (const point of [
+    { x: -rx + 7, y: 0 }, { x: rx - 7, y: 0 },
+    { x: 0, y: -ry + 6 }, { x: 0, y: ry - 6 }
+  ]) {
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  fillRound(-12, ry - 8, 24, 8, 2, "rgba(24,34,29,0.72)");
+  text(`${large ? "C" : "G"}${index + 1}`, 0, ry - 4, 5.5, "#e8d99e");
   ctx.restore();
 }
 
@@ -520,6 +579,18 @@ function drawDepotBuilding() {
   }
   ctx.fillStyle = "#d09b32";
   ctx.fillRect(8, 660, 148, 6);
+  ctx.fillStyle = "#263a33";
+  ctx.fillRect(118, 590, 24, 50);
+  ctx.strokeStyle = "#102019";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(118, 590, 24, 50);
+  for (let y = 597; y < 635; y += 9) {
+    ctx.fillStyle = y % 18 < 9 ? "#c9922f" : "#4d5b51";
+    ctx.fillRect(121, y, 18, 4);
+  }
+  fillRound(25, 590, 72, 17, 3, "#28453d");
+  strokeRound(25, 590, 72, 17, 3, "#102019", 2);
+  text("弹药仓", 61, 598.5, 8, "#e7d79b");
 }
 
 function drawWorldBackground() {
@@ -531,8 +602,8 @@ function drawWorldBackground() {
   drawDefenseDeck();
   drawGate();
   drawHome();
-  for (const slot of GUN_SLOTS) drawDefensePad(slot, false);
-  for (const slot of CANNON_SLOTS) drawDefensePad(slot, true);
+  GUN_SLOTS.forEach((slot, index) => drawDefensePad(slot, false, index));
+  CANNON_SLOTS.forEach((slot, index) => drawDefensePad(slot, true, index));
   drawDepotBuilding();
 
   const shade = ctx.createLinearGradient(0, 0, W, 0);
