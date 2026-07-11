@@ -953,28 +953,75 @@ function aimAngleForTarget(origin, target) {
   return Math.atan2(target.y - targetHeight - origin.y, target.x - origin.x) + Math.PI / 2;
 }
 
+function shortestAimDelta(current, target) {
+  return Math.atan2(Math.sin(target - current), Math.cos(target - current));
+}
+
+function turnAimToward(current, target, maxTurn) {
+  const delta = shortestAimDelta(current, target);
+  if (Math.abs(delta) <= maxTurn) return target;
+  return current + Math.sign(delta) * maxTurn;
+}
+
+function aimIsReady(current, target) {
+  return Math.abs(shortestAimDelta(current, target)) < 0.001;
+}
+
 function updateWeapons(dt) {
   const front = priorityTarget();
   const heavy = priorityTarget("heavy");
+  const machineIndex = state.specialSlots.machine;
+  const sniperIndex = state.specialSlots.sniper;
+  const mortarIndex = state.specialSlots.mortar;
+  const gunnerDesiredAngles = [];
+  const cannonDesiredAngles = [];
+  let machineDesiredAngle = null;
+  let sniperDesiredAngle = null;
+  let mortarDesiredAngle = null;
+
   if (front) {
     for (let index = 0; index < state.gunnerCount; index++) {
-      state.gunnerAimAngles[index] = aimAngleForTarget(GUN_SLOTS[index], front);
+      const desired = aimAngleForTarget(GUN_SLOTS[index], front);
+      gunnerDesiredAngles[index] = desired;
+      state.gunnerAimAngles[index] = turnAimToward(
+        state.gunnerAimAngles[index] || 0,
+        desired,
+        dt * 5.8
+      );
     }
     for (let index = 0; index < state.cannonCount; index++) {
-      state.cannonAimAngles[index] = aimAngleForTarget(CANNON_SLOTS[index], front);
+      const desired = aimAngleForTarget(CANNON_SLOTS[index], front);
+      cannonDesiredAngles[index] = desired;
+      state.cannonAimAngles[index] = turnAimToward(
+        state.cannonAimAngles[index] || 0,
+        desired,
+        dt * 3.6
+      );
     }
-    const machineIndex = state.specialSlots.machine;
     if (Number.isInteger(machineIndex)) {
-      state.weaponAimAngles.machine = aimAngleForTarget(GUN_SLOTS[machineIndex], front);
+      machineDesiredAngle = aimAngleForTarget(GUN_SLOTS[machineIndex], front);
+      state.weaponAimAngles.machine = turnAimToward(
+        state.weaponAimAngles.machine || 0,
+        machineDesiredAngle,
+        dt * 7.2
+      );
     }
-    const mortarIndex = state.specialSlots.mortar;
     if (Number.isInteger(mortarIndex)) {
-      state.weaponAimAngles.mortar = aimAngleForTarget(CANNON_SLOTS[mortarIndex], front);
+      mortarDesiredAngle = aimAngleForTarget(CANNON_SLOTS[mortarIndex], front);
+      state.weaponAimAngles.mortar = turnAimToward(
+        state.weaponAimAngles.mortar || 0,
+        mortarDesiredAngle,
+        dt * 2.8
+      );
     }
   }
-  const sniperIndex = state.specialSlots.sniper;
   if (heavy && Number.isInteger(sniperIndex)) {
-    state.weaponAimAngles.sniper = aimAngleForTarget(GUN_SLOTS[sniperIndex], heavy);
+    sniperDesiredAngle = aimAngleForTarget(GUN_SLOTS[sniperIndex], heavy);
+    state.weaponAimAngles.sniper = turnAimToward(
+      state.weaponAimAngles.sniper || 0,
+      sniperDesiredAngle,
+      dt * 4.4
+    );
   }
   for (let i = 0; i < state.gunTimers.length; i++) {
     state.gunTimers[i] = Math.max(0, state.gunTimers[i] - dt);
@@ -988,7 +1035,8 @@ function updateWeapons(dt) {
 
   for (let i = 0; i < state.gunnerCount; i++) {
     if (!gunnerOperational(i)) continue;
-    if (gunnerSpecialAt(i) || !front || state.gunTimers[i] > 0) continue;
+    if (gunnerSpecialAt(i) || !front || state.gunTimers[i] > 0 ||
+        !aimIsReady(state.gunnerAimAngles[i], gunnerDesiredAngles[i])) continue;
     const ammo = takeAmmo("bullet", i);
     if (ammo) {
       spawnProjectile(ammo, front, `gun-${i}`);
@@ -998,7 +1046,8 @@ function updateWeapons(dt) {
 
   for (let i = 0; i < state.cannonCount; i++) {
     if (!cannonOperational(i)) continue;
-    if (cannonSpecialAt(i) || !front || state.cannonTimers[i] > 0) continue;
+    if (cannonSpecialAt(i) || !front || state.cannonTimers[i] > 0 ||
+        !aimIsReady(state.cannonAimAngles[i], cannonDesiredAngles[i])) continue;
     const ammo = takeAmmo("shell", i);
     if (ammo) {
       spawnProjectile(ammo, front, `cannon-${i}`);
@@ -1006,9 +1055,9 @@ function updateWeapons(dt) {
     }
   }
 
-  const machineIndex = state.specialSlots.machine;
   if (front && Number.isInteger(machineIndex) && gunnerOperational(machineIndex) &&
-      state.unlocks.machine && state.weaponTimers.machine <= 0) {
+      state.unlocks.machine && state.weaponTimers.machine <= 0 &&
+      aimIsReady(state.weaponAimAngles.machine, machineDesiredAngle)) {
     const ammo = takeAmmo("bullet", machineIndex);
     if (ammo) {
       spawnProjectile(ammo, front, "machine");
@@ -1017,7 +1066,9 @@ function updateWeapons(dt) {
   }
 
   if (Number.isInteger(sniperIndex) && gunnerOperational(sniperIndex) &&
-      state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
+      state.unlocks.sniper && state.weaponTimers.sniper <= 0 &&
+      sniperDesiredAngle !== null &&
+      aimIsReady(state.weaponAimAngles.sniper, sniperDesiredAngle)) {
     const ammo = heavy ? takeAmmo("bullet", sniperIndex) : null;
     if (ammo) {
       spawnProjectile(ammo, heavy, "sniper");
@@ -1025,10 +1076,10 @@ function updateWeapons(dt) {
     }
   }
 
-  const mortarIndex = state.specialSlots.mortar;
   if (front && Number.isInteger(mortarIndex) && state.unlocks.mortar &&
       cannonOperational(mortarIndex) &&
-      state.weaponTimers.mortar <= 0) {
+      state.weaponTimers.mortar <= 0 &&
+      aimIsReady(state.weaponAimAngles.mortar, mortarDesiredAngle)) {
     const ammo = takeAmmo("shell", mortarIndex);
     if (ammo) {
       spawnProjectile(ammo, front, `mortar-${mortarIndex}`);
