@@ -28,6 +28,7 @@ function addGunner() {
   if (state.gunnerCount >= 3) return;
   state.gunnerCount++;
   state.gunTimers.push(0);
+  state.gunnerAimAngles.push(0);
   state.gunnerMagazines.push({ bullet: 0, ap: 0, ice: 0 });
   state.gunnerHealth.push(DEFENSE_MAX_HP);
   state.gunnerRepairWave.push(Infinity);
@@ -39,6 +40,7 @@ function addCannon() {
   if (state.cannonCount >= 3) return;
   state.cannonCount++;
   state.cannonTimers.push(0);
+  state.cannonAimAngles.push(0);
   state.cannonMagazines.push({ shell: 0, fire: 0, he: 0 });
   state.cannonHealth.push(DEFENSE_MAX_HP);
   state.cannonRepairWave.push(Infinity);
@@ -147,8 +149,24 @@ function spawnProjectile(ammoType, target, weapon = "gun") {
     : 13 + state.productionLevel * 2 + state.gunnerLevel * 3;
   const critical = Math.random() < state.critChance;
   const damage = baseDamage * (critical ? 1.75 : 1);
-  const startY = origin.y - 2;
-  const dx = target.x - origin.x;
+  const muzzleHeight = family === "shell" ? 34 : 28;
+  const aimRotation = aimAngleForTarget(origin, target);
+  const barrelLength = weapon === "machine" ? 41
+    : weapon === "sniper" ? 43
+    : mortarIndex >= 0 ? 36
+    : family === "shell" ? 44
+    : 36;
+  const muzzleOffsetX = weapon === "machine" ? 4.5
+    : weapon === "sniper" || gunIndex >= 0 ? 7
+    : 0;
+  const startX = origin.x +
+    muzzleOffsetX * Math.cos(aimRotation) +
+    barrelLength * Math.sin(aimRotation);
+  const muzzleScreenY = origin.y +
+    muzzleOffsetX * Math.sin(aimRotation) -
+    barrelLength * Math.cos(aimRotation);
+  const startY = muzzleScreenY + muzzleHeight;
+  const dx = target.x - startX;
   const dy = target.y - startY;
   const length = Math.hypot(dx, dy) || 1;
   const speed = family === "shell" ? 350 : weapon === "sniper" ? 720 : 560;
@@ -159,10 +177,11 @@ function spawnProjectile(ammoType, target, weapon = "gun") {
     weapon,
     targetX: target.x,
     targetY: target.y,
-    x: origin.x,
+    x: startX,
     y: startY,
     vx: dx / length * speed,
     vy: dy / length * speed,
+    renderAngle: aimRotation,
     speed,
     damage,
     critical,
@@ -171,11 +190,11 @@ function spawnProjectile(ammoType, target, weapon = "gun") {
     travelled: 0,
     initialDistance: length,
     progress: 0,
-    muzzleHeight: family === "shell" ? 34 : 28,
+    muzzleHeight,
     arcHeight: family === "shell" ? (isMortar ? 104 : 72) : 0,
     height: family === "shell" ? 34 : 28
   });
-  burst(origin.x, origin.y - 28, ammoMeta[ammoType].color, family === "shell" ? 9 : 3, 70);
+  burst(startX, muzzleScreenY, ammoMeta[ammoType].color, family === "shell" ? 9 : 3, 70);
   beep(family === "shell" ? 118 : weapon === "sniper" ? 210 : 310, family === "shell" ? 0.1 : 0.025, "square", family === "shell" ? 0.055 : 0.018);
 }
 
@@ -928,8 +947,35 @@ function priorityTarget(mode = "front") {
   return state.enemies.reduce((closest, enemy) => enemy.y > closest.y ? enemy : closest);
 }
 
+function aimAngleForTarget(origin, target) {
+  if (!target) return 0;
+  const targetHeight = lerp(10, 18, roadProgress(target.y));
+  return Math.atan2(target.y - targetHeight - origin.y, target.x - origin.x) + Math.PI / 2;
+}
+
 function updateWeapons(dt) {
   const front = priorityTarget();
+  const heavy = priorityTarget("heavy");
+  if (front) {
+    for (let index = 0; index < state.gunnerCount; index++) {
+      state.gunnerAimAngles[index] = aimAngleForTarget(GUN_SLOTS[index], front);
+    }
+    for (let index = 0; index < state.cannonCount; index++) {
+      state.cannonAimAngles[index] = aimAngleForTarget(CANNON_SLOTS[index], front);
+    }
+    const machineIndex = state.specialSlots.machine;
+    if (Number.isInteger(machineIndex)) {
+      state.weaponAimAngles.machine = aimAngleForTarget(GUN_SLOTS[machineIndex], front);
+    }
+    const mortarIndex = state.specialSlots.mortar;
+    if (Number.isInteger(mortarIndex)) {
+      state.weaponAimAngles.mortar = aimAngleForTarget(CANNON_SLOTS[mortarIndex], front);
+    }
+  }
+  const sniperIndex = state.specialSlots.sniper;
+  if (heavy && Number.isInteger(sniperIndex)) {
+    state.weaponAimAngles.sniper = aimAngleForTarget(GUN_SLOTS[sniperIndex], heavy);
+  }
   for (let i = 0; i < state.gunTimers.length; i++) {
     state.gunTimers[i] = Math.max(0, state.gunTimers[i] - dt);
   }
@@ -970,10 +1016,8 @@ function updateWeapons(dt) {
     }
   }
 
-  const sniperIndex = state.specialSlots.sniper;
   if (Number.isInteger(sniperIndex) && gunnerOperational(sniperIndex) &&
       state.unlocks.sniper && state.weaponTimers.sniper <= 0) {
-    const heavy = priorityTarget("heavy");
     const ammo = heavy ? takeAmmo("bullet", sniperIndex) : null;
     if (ammo) {
       spawnProjectile(ammo, heavy, "sniper");
@@ -1036,6 +1080,7 @@ function updateProjectiles(dt) {
     const projectile = state.projectiles[i];
     const previousX = projectile.x;
     const previousY = projectile.y;
+    const previousRenderY = projectile.y - projectile.height;
     projectile.x += projectile.vx * dt;
     projectile.y += projectile.vy * dt;
     projectile.travelled += projectile.speed * dt;
@@ -1045,6 +1090,11 @@ function updateProjectiles(dt) {
       : lerp(10, 18, roadProgress(projectile.y));
     const baseHeight = lerp(projectile.muzzleHeight, targetHeight, projectile.progress);
     projectile.height = baseHeight + Math.sin(projectile.progress * Math.PI) * projectile.arcHeight;
+    const renderDx = projectile.x - previousX;
+    const renderDy = projectile.y - projectile.height - previousRenderY;
+    if (Math.abs(renderDx) + Math.abs(renderDy) > 0.001) {
+      projectile.renderAngle = Math.atan2(renderDy, renderDx) + Math.PI / 2;
+    }
 
     if (projectile.kind === "shell" && projectile.travelled >= projectile.initialDistance) {
       projectile.x = projectile.targetX;

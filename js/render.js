@@ -801,6 +801,12 @@ function gunnerWeaponCooldown(type) {
   return gunCooldown();
 }
 
+function gunnerWeaponAimAngle(index, type) {
+  if (type === "machine") return state.weaponAimAngles.machine || 0;
+  if (type === "sniper") return state.weaponAimAngles.sniper || 0;
+  return state.gunnerAimAngles[index] || 0;
+}
+
 function drawGunnerWeapon(position, index, type = "rifle") {
   const health = state.gunnerHealth[index] || 0;
   if (health <= 0) {
@@ -863,6 +869,7 @@ function drawGunnerWeapon(position, index, type = "rifle") {
   ctx.fillRect(-7, -21, 10, 3);
 
   ctx.save();
+  ctx.rotate(gunnerWeaponAimAngle(index, type));
   ctx.translate(2, recoil - 4);
   if (type === "machine") {
     ctx.strokeStyle = "#17231c";
@@ -993,9 +1000,12 @@ function drawCannon(position, index, type = "cannon") {
   }
 
   ctx.save();
+  const aimAngle = type === "mortar"
+    ? state.weaponAimAngles.mortar || 0
+    : state.cannonAimAngles[index] || 0;
+  ctx.rotate(aimAngle);
   ctx.translate(0, recoil);
   if (type === "mortar") {
-    ctx.rotate(-0.32);
     fillRound(-10, -34, 20, 38, 6, "#77608e");
     strokeRound(-10, -34, 20, 38, 6, "#17231c", 3);
     ctx.fillStyle = "#282033";
@@ -1053,7 +1063,7 @@ function drawProjectile(projectile) {
   const color = ammoMeta[projectile.ammoType]?.color || "#ffc43d";
   const depth = roadDepthScale(projectile.y);
   const renderY = projectile.y - projectile.height;
-  const direction = Math.atan2(projectile.vy, projectile.vx);
+  const direction = (projectile.renderAngle ?? Math.atan2(projectile.vy, projectile.vx) + Math.PI / 2) - Math.PI / 2;
 
   ctx.save();
   ctx.translate(projectile.x, projectile.y + 1);

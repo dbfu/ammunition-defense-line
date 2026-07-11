@@ -100,7 +100,10 @@ const state = {
   wallRepairWave: Infinity,
   gunTimers: [0],
   cannonTimers: [0],
+  gunnerAimAngles: [0],
+  cannonAimAngles: [0],
   weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
+  weaponAimAngles: { machine: 0, sniper: 0, mortar: 0 },
   unlocks: {
     ap: false,
     ice: false,
@@ -859,7 +862,10 @@ function resetStageState(mode = "playing") {
     wallRepairWave: Infinity,
     gunTimers: [0],
     cannonTimers: [0],
+    gunnerAimAngles: [0],
+    cannonAimAngles: [0],
     weaponTimers: { machine: 0, sniper: 0, mortar: 0 },
+    weaponAimAngles: { machine: 0, sniper: 0, mortar: 0 },
     unlocks: {
       ap: false,
       ice: false,
